@@ -15,7 +15,7 @@ pass the install check.
 | `SM-A075*` | Galaxy A07 4G | tested (development unit) |
 | `SM-A155*` | Galaxy A15 4G | untested |
 | `SM-A165*` | Galaxy A16 4G | untested |
-| `SM-A175*` | Galaxy A17 4G | untested |
+| `SM-A175*` | Galaxy A17 4G | tested   |
 | `SM-A245*` | Galaxy A24 4G | untested |
 
 One build covers all of them, for three reasons:
