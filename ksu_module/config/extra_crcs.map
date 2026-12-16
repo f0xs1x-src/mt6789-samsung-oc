@@ -1,4 +1,4 @@
-# Highest-priority CRC overrides, as read from the SM-A075F development unit.
+# Highest-priority CRC overrides.
 # Format: one "<symbol> <crc-hex>" pair per line (read by kopatch --extra-crcs).
 #
 # Everything else is harvested on-device from /vendor/lib/modules and
