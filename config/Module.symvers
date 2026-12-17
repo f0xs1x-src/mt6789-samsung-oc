@@ -66,3 +66,4 @@
 0xa10eb575	param_ops_string	vmlinux	EXPORT_SYMBOL	
 0xb578f923	module_layout	vmlinux	EXPORT_SYMBOL	
 0xd0f4936b	param_ops_int	vmlinux	EXPORT_SYMBOL	
+0xf2a4b08a	jiffies	vmlinux	EXPORT_SYMBOL	
