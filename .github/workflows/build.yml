@@ -236,6 +236,7 @@ jobs:
         run: |
           STAGE=$(mktemp -d)
           cp -r ksu_module/. "$STAGE"/
+          rm -rf "$STAGE"/bin/Makefile "$STAGE"/bin/*.c "$STAGE"/bin/*.h
           cp overclock_mt6789.ko "$STAGE"/oc_mt6789.ko
           install -m 0755 /tmp/kopatch "$STAGE"/bin/kopatch
           # Build id used by customize.sh / service.sh to spot an old .ko.
