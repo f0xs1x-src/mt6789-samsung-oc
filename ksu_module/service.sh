@@ -83,6 +83,18 @@ apply_profile() {
     fi
 }
 
+start_guard() {
+    [ -f "$MODDIR/thermal_guard.sh" ] || return 0
+    if command -v pgrep >/dev/null 2>&1; then
+        pgrep -f "$MODDIR/thermal_guard.sh" >/dev/null 2>&1 && return 0
+    else
+        _pid="$(cat "$MODDIR/guard.pid" 2>/dev/null)"
+        case "$_pid" in ''|*[!0-9]*) ;; *) kill -0 "$_pid" 2>/dev/null && return 0 ;; esac
+    fi
+    rm -f "$MODDIR/guard.pid" 2>/dev/null
+    nohup sh "$MODDIR/thermal_guard.sh" >> "$LOG" 2>&1 < /dev/null &
+}
+
 # KernelSU/Magisk module flags.
 [ -f "$MODDIR/disable" ] && { log "disabled flag present"; exit 0; }
 if [ -f "$MODDIR/remove" ]; then
@@ -124,12 +136,14 @@ if oc_is_loaded; then
         else
             log "old build cannot be unloaded; reboot needed to run '$DISK_BUILD'"
             printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$DISK_BUILD" > "$MODDIR/reboot_required"
+            start_guard
             apply_profile
             exit 0
         fi
     else
         rm -f "$MODDIR/reboot_required"
         log "already loaded (build ${LOADED_BUILD:-?})"
+        start_guard
         apply_profile
         exit 0
     fi
@@ -227,7 +241,9 @@ if [ "$rc" -eq 0 ] && grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null; th
     log "loaded OK via $loader"
     # Fresh module = stock tables. Force the first apply of this boot even if
     # applied_state is left over from the previous boot.
-    rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required"
+    rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required" \
+          "$MODDIR/guard_state" "$MODDIR/guard_prev"
+    start_guard
     apply_profile
     sleep 10
     echo 0 > "$COUNT"

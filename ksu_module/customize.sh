@@ -90,7 +90,7 @@ if [ ! -x "$MODPATH/bin/kopatch" ]; then
 fi
 
 # Ensure every script is executable regardless of how the zip was built.
-for _f in apply_oc.sh restore_oc.sh gpu_auto_volt.sh service.sh verify.sh selftest.sh uninstall.sh common.sh; do
+for _f in apply_oc.sh restore_oc.sh gpu_auto_volt.sh service.sh verify.sh selftest.sh uninstall.sh common.sh thermal_guard.sh; do
     [ -f "$MODPATH/$_f" ] && chmod 0755 "$MODPATH/$_f"
 done
 chmod 0644 "$MODPATH/config/config.prop" "$MODPATH/config/device_profile.prop" \
@@ -163,7 +163,7 @@ if [ -f "$OLD/oc_mt6789.ko" ]; then
 fi
 # Stale runtime state of the previous install must not survive into this one.
 if [ -d "$OLD" ]; then
-    for _f in applied_state boot_attempts flashed_kernel installed_build reboot_required; do
+    for _f in applied_state boot_attempts flashed_kernel installed_build reboot_required guard_state guard_prev guard.pid; do
         rm -f "$OLD/$_f" 2>/dev/null
     done
 fi

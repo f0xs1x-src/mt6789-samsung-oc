@@ -31,8 +31,8 @@ MODID="$(sed -n 's/^id=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
 #    The folder itself is removed by the root manager right after this script.
 rm -f "$MODDIR/oc_mt6789.ko" "$MODDIR/oc_mt6789.ko".* 2>/dev/null
 rm -rf "$MODDIR/config" "$MODDIR/bin" "$MODDIR/webroot" 2>/dev/null
-for _f in $OC_STATE_FILES build_id apply_oc.sh restore_oc.sh gpu_auto_volt.sh \
-          verify.sh selftest.sh service.sh customize.sh; do
+for _f in $OC_STATE_FILES guard_state guard_prev guard.pid build_id apply_oc.sh restore_oc.sh gpu_auto_volt.sh \
+          thermal_guard.sh verify.sh selftest.sh service.sh customize.sh; do
     rm -f "$MODDIR/$_f" 2>/dev/null
 done
 

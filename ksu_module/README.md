@@ -13,6 +13,7 @@ Usage, defaults and limits are in the top-level `README.md`.
 | `apply_oc.sh` | Applies the configured GPU/CPU profile |
 | `restore_oc.sh` | Puts GPU/CPU back to stock for this boot |
 | `gpu_auto_volt.sh` | Derives the GPU voltage for a clock |
+| `thermal_guard.sh` | SoC temperature / battery guard started by `service.sh` |
 | `verify.sh` | Status dump |
 | `uninstall.sh` | Run on removal: restores stock, tries to unload the `.ko`, deletes every file the module made |
 | `common.sh` | Shared helpers (loaded-build check, instance key, unload) |
@@ -83,7 +84,9 @@ Empty `EXPECTED_MODELS` restricts the module to the A07 4G again.
 3. Waits for Android to finish booting and for `gpufreqv2`.
 4. Counts the attempt in `boot_attempts`, then loads the module. After two
    failed attempts it stops trying.
-5. Runs `apply_oc.sh`, which only does something when `AUTO_APPLY=1`.
+5. Starts `thermal_guard.sh` (SoC temperature / battery guard, thresholds in
+   `config.prop`), then runs `apply_oc.sh`, which only does something when
+   `AUTO_APPLY=1`.
 
 `apply_oc.sh` moves the GPU and both CPU clusters in 100 MHz steps. On the CPU
 each step writes the clock and that step's derived little-cluster voltage in a

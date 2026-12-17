@@ -58,24 +58,45 @@ GPU_STEP_KHZ=100000
 GPU_STEP_DELAY_MS=300
 
 # ---------------- CPU ----------------
-# Stock is 2000000 kHz little / 2200000 kHz big. The defaults below sit just
-# above stock; higher clocks can be picked from the WebUI.
+# Stock is 2000000 kHz little / 2200000 kHz big. Defaults are the validated
+# sustained targets (2.4 / 2.5 GHz); higher clocks can be picked in the WebUI
+# within CPU_LITTLE_MAX_KHZ / CPU_BIG_MAX_KHZ.
 # Validated on the test unit:
 #   little 2400000 / big 2500000 at derived 93750 / stock 77500
 #   little 2500000 runs at the derived 96875 but the thermal/EEM policy drops
-#   the cluster to 1900000 under sustained load, so treat 2.5 as burst-only.
+#   the cluster to 1900000 under sustained all-core load, so treat 2.5 as
+#   burst-only. That 1.9 GHz drop is firmware (EEM/MCUPM/thermal HAL), not a
+#   module cap: the module's runtime limits are CPU_OC_MAX_PERCENT=0 (% cap
+#   off) and CPU_OC_MAX_KHZ=2704000 (2.704 GHz, above both targets).
 #   little 2600000 (derived 99375) also runs briefly, but is not sustained.
 #   big 2600000 caused a hard reset: vproc12 is EEM/MCUPM managed and the LUT
 #   voltage field does not drive it. Big stays at or below 2500000.
-#   Big 2800000 is impossible with this prebuilt .ko: its absolute CPU cap is
-#   2704000 kHz, and raising it needs a rebuilt module.
+#   The driver's runtime cpu_oc_max_khz default can be raised up to 4095000
+#   (12-bit LUT encoding limit) via CPU_OC_MAX_KHZ, but big 2.6 GHz already
+#   hard-resets and higher little clocks remain burst-only.
 AUTO_CPU=1
-CPU_LITTLE_TARGET_KHZ=2100000
-CPU_BIG_TARGET_KHZ=2300000
+CPU_LITTLE_TARGET_KHZ=2400000
+CPU_BIG_TARGET_KHZ=2500000
 CPU_LITTLE_MAX_KHZ=2600000
 CPU_BIG_MAX_KHZ=2500000
 CPU_STEP_KHZ=100000
 CPU_STEP_DELAY_MS=400
+
+# ---------------- Thermal / battery guard ----------------
+# Module-side safety net. When the SoC reaches PROTECT_SOC_TEMP_C or the
+# battery drops to PROTECT_BATTERY_PCT, thermal_guard.sh restores stock clocks;
+# once temperature falls to PROTECT_SOC_RESUME_C and battery reaches
+# PROTECT_BATTERY_RESUME_PCT it re-applies the profile that was active before.
+# 0 disables that limit. Re-read every PROTECT_POLL_SEC seconds.
+# Set high enough that the firmware's own EEM/MCUPM/thermal policy acts first;
+# this guard is the late cutoff, not the primary throttle. Firmware still
+# drops the little cluster to ~1.9 GHz under sustained all-core heat.
+PROTECT_ENABLE=1
+PROTECT_SOC_TEMP_C=85
+PROTECT_SOC_RESUME_C=75
+PROTECT_BATTERY_PCT=10
+PROTECT_BATTERY_RESUME_PCT=20
+PROTECT_POLL_SEC=5
 
 # The CPU LUT is calibrated per chip, so the module can derive a voltage from
 # its own rows 1 and 3. cpu_volt_follow must be 1 for that calculation.
@@ -115,7 +136,10 @@ CPU_VOLT_WRITE_ENABLE=0
 # boot. 0 for either disables that cap (percent cap off, or 4.095 GHz LUT
 # encoding ceiling respectively). The hard limits in the .ko are 1000% and
 # 4095000 kHz; anything above stock carries risk on your silicon.
-CPU_OC_MAX_PERCENT=80
+# Percent cap is off by default so it cannot clamp normal 2.4/2.5 GHz targets;
+# apply_oc.sh's own CPU_LITTLE_MAX_KHZ / CPU_BIG_MAX_KHZ ceilings still apply,
+# and the 2.704 GHz absolute ceiling stays on as the hard limit.
+CPU_OC_MAX_PERCENT=0
 CPU_OC_MAX_KHZ=2704000
 
 # ---------------- CPU per-cluster live voltage (raw, 10 uV) ----------------

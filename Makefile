@@ -4,6 +4,10 @@ ARCH      := arm64
 
 obj-m := overclock_mt6789.o
 
+# The helper targets below are defined before 'all', so name the default goal
+# explicitly or a bare `make` would only print the build id.
+.DEFAULT_GOAL := all
+
 # Build id = version + hash of the module source. It ends up in the .ko as
 # MODULE_VERSION (/sys/module/overclock_mt6789/version) and in ksu_module/build_id,
 # so the installer can tell an old build from a new one.

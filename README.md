@@ -84,12 +84,13 @@ Apply-on-boot toggles in the WebUI) then choose which side is applied.
 | | Default | Presets |
 |---|---|---|
 | GPU | 1.1 GHz, about 806 mV on the test unit | 1.1 to 1.6 GHz |
-| CPU little | 2.1 GHz | 2.0 to 2.6 GHz |
-| CPU big | 2.3 GHz | 2.2 to 2.5 GHz |
+| CPU little | 2.4 GHz | 2.0 to 2.6 GHz |
+| CPU big | 2.5 GHz | 2.2 to 2.5 GHz |
 
-Stock on the A07 is 1.003 GHz for the GPU and 2.0 / 2.2 GHz for little / big, so
-the defaults are a mild step up. Go higher from the WebUI. CPU clocks are
-rounded down to a 100 MHz step.
+Stock on the A07 is 1.003 GHz for the GPU and 2.0 / 2.2 GHz for little / big.
+The defaults are the validated sustained targets (little 2.4 / big 2.5 GHz,
+1.1 GHz GPU); go higher from the WebUI within the per-cluster ceilings. CPU
+clocks are rounded down to a 100 MHz step.
 
 GPU voltage is not a fixed number per clock. `gpu_auto_volt.sh` takes the
 vendor-signed worst-case table, compares it with your chip's own stock table to
@@ -115,6 +116,8 @@ will actually touch:
 | `GPU_VOLT_OFFSET_RAW` | Manual GPU voltage trim, -2500 to +6250 |
 | `CPU_VOLT_OFFSET_RAW` | Manual little-cluster trim, +-5000 |
 | `GPU_FAULT_GUARD` | Restore stock if Mali faults show up after an apply |
+| `PROTECT_ENABLE`, `PROTECT_SOC_TEMP_C`, `PROTECT_SOC_RESUME_C` | Module-side SoC temperature guard (default on, trip 85 C, resume 75 C) |
+| `PROTECT_BATTERY_PCT`, `PROTECT_BATTERY_RESUME_PCT` | Module-side battery guard (default trip 10%, resume 20%) |
 
 `config/device_profile.prop` holds the model list and the One UI check, and
 `config/extra_crcs.map` the symbols that cannot be read from vendor `.ko` files.
@@ -168,12 +171,14 @@ the same model, may stop earlier or later.
 - **Big 2.6 GHz** hard-resets the phone, so big stops at 2.5 GHz. The module's
   absolute CPU cap is 2.704 GHz by default, but the caps are now **runtime
   module parameters**, not compile-time constants: `cpu_oc_max_percent`
-  (default 80, `0` = percent cap off) and `cpu_oc_max_khz` (default 2704000,
-  `0` = the 4095 MHz LUT encoding ceiling). They live in `config/config.prop`
-  as `CPU_OC_MAX_PERCENT` / `CPU_OC_MAX_KHZ` and can be pushed live from the
-  WebUI. Raising them does **not** make higher clocks safe: big 2.6 GHz, GPU
-  1.7 GHz, and the EEM/MCUPM droop at 2.4+ GHz are hardware/firmware limits.
-  The limits are only a guard rail, not a stability guarantee.
+  (`0` = percent cap off) and `cpu_oc_max_khz` (default 2704000, `0` = the
+  4095 MHz LUT encoding ceiling). They live in `config/config.prop` as
+  `CPU_OC_MAX_PERCENT` / `CPU_OC_MAX_KHZ` and can be pushed live from the
+  WebUI. `config.prop` ships `CPU_OC_MAX_PERCENT=0` so no percentage cap can
+  clamp the 2.4/2.5 GHz defaults; the 2.704 GHz ceiling stays as the hard rail.
+  Raising them does **not** make higher clocks safe: big 2.6 GHz, GPU 1.7 GHz,
+  and the EEM/MCUPM droop at 2.4+ GHz are hardware/firmware limits. The limits
+  are only a guard rail, not a stability guarantee.
 - The CPU voltage ceilings are also runtime parameters now: the validated
   absolute ceiling is `cpu_volt_abs_max_raw` (default 112000 raw = 1.12 V) with
   a hard clamp `cpu_volt_hard_max_raw` (default 115000 = 1.15 V, configurable
@@ -193,6 +198,27 @@ the big cluster's voltage field is EEM/MCUPM managed and writes do not move
 `vproc12` on the test unit, so treat big-cluster voltage as experimental.
 `cat /sys/module/overclock_mt6789/parameters/cpu_volt_status` shows the current
 effective limits and per-policy LUT row 0 `hw_volt`.
+
+### Thermal / battery guard
+
+The module starts `thermal_guard.sh` from `service.sh` whenever the `.ko` is
+loaded. It is a late safety net, separate from the stock firmware policy:
+
+- It polls every `PROTECT_POLL_SEC` (default 5 s) and takes the hottest CPU /
+  SoC / AP thermal zone.
+- If the SoC reaches `PROTECT_SOC_TEMP_C` (default 85 C) or battery capacity
+  drops to `PROTECT_BATTERY_PCT` (default 10%), it calls `restore_oc.sh` to put
+  clocks back to stock and records what was applied.
+- Once temperature falls to `PROTECT_SOC_RESUME_C` (default 75 C) and battery
+  recovers to `PROTECT_BATTERY_RESUME_PCT` (default 20%), it re-applies the
+  saved profile (`apply_oc.sh gpu` / `cpu`).
+- `PROTECT_ENABLE=0` turns the guard off. Every threshold is editable in
+  `config.prop` or the WebUI **Protection (temp / battery)** card; changes are
+  picked up on the next poll without a reboot.
+
+The guard does not override MediaTek EEM/MCUPM or Android's thermal HAL. The
+occasional drop of the little cluster to ~1.9 GHz under sustained all-core load
+is firmware thermal policy, not this module's guard or its OC limits.
 
 ## Check and restore
 

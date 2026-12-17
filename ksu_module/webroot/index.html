@@ -233,10 +233,32 @@ button:focus-visible{outline:2px solid var(--gpu);outline-offset:2px}
 
   <div class="chead" style="margin-top:14px"><h3 style="margin:0;font-size:14px">CPU OC limits</h3></div>
   <div class="row"><label for="limPct">Max % over stock (0=off)</label>
-    <input type="number" id="limPct" step="10" min="0" max="1000" value="80"></div>
+    <input type="number" id="limPct" step="10" min="0" max="1000" value="0"></div>
   <div class="row"><label for="limKhz">Absolute max kHz (0=LUT cap)</label>
     <input type="number" id="limKhz" step="100000" min="0" max="4095000" value="2704000"></div>
   <div class="btns"><button class="btn ghost" id="limApply">Push limits</button></div>
+</div>
+
+<div class="card danger" id="protCard">
+  <div class="chead"><h2>Protection (temp / battery)</h2><span class="pill" id="protPill">-</span></div>
+  <div class="readout" id="protState">reading.</div>
+  <div class="auto"><span>Enable thermal / battery guard</span>
+    <button class="tg" id="protEnable" role="switch" aria-checked="true"></button></div>
+  <div class="row"><label for="protTemp">SoC trip temp °C</label>
+    <input type="number" id="protTemp" step="1" min="40" max="110" value="85"></div>
+  <div class="row"><label for="protTempRes">SoC resume temp °C</label>
+    <input type="number" id="protTempRes" step="1" min="30" max="105" value="75"></div>
+  <div class="row"><label for="protBat">Battery low %</label>
+    <input type="number" id="protBat" step="1" min="0" max="100" value="10"></div>
+  <div class="row"><label for="protBatRes">Battery resume %</label>
+    <input type="number" id="protBatRes" step="1" min="0" max="100" value="20"></div>
+  <div class="hint">When SoC temp reaches the trip temp or battery drops to the low
+    %, thermal_guard.sh restores stock clocks; after it cools to the resume temp
+    and battery recovers it re-applies the saved profile. Guard re-reads this
+    every 5 s, no reboot. 0 disables that limit. Firmware EEM/MCUPM still
+    throttles on its own (the ~1.9 GHz little drop under sustained heat is
+    firmware, not this guard).</div>
+  <div class="btns"><button class="btn primary" id="protApply">Save protection</button></div>
 </div>
 
 <div class="card" id="liveCard2">
@@ -400,13 +422,14 @@ async function load(){
   cfg=parseIni(cfgr.o);
   $('#gk').value=cfg.GPU_TARGET_KHZ||p.gpu_target_khz||1100000;
   $('#gv').value=cfg.GPU_TARGET_VOLT||p.gpu_target_volt||85000;
-  setSelect('#cll',cfg.CPU_LITTLE_TARGET_KHZ||p.cpu_little_target_khz||2100000);
-  setSelect('#cbb',cfg.CPU_BIG_TARGET_KHZ||p.cpu_big_target_khz||2300000);
+  setSelect('#cll',cfg.CPU_LITTLE_TARGET_KHZ||p.cpu_little_target_khz||2400000);
+  setSelect('#cbb',cfg.CPU_BIG_TARGET_KHZ||p.cpu_big_target_khz||2500000);
   setTg($('#autoGpu'),(cfg.AUTO_GPU??'1')==='1');
   setTg($('#autoCpu'),(cfg.AUTO_CPU??'1')==='1');
   setTg($('#gpuAutoV'),(cfg.GPU_VOLT_AUTO??'1')==='1');
   setTg($('#voltAuto'),(cfg.CPU_VOLT_AUTO??'1')==='1');
   setTg($('#voltEnable'),(cfg.CPU_VOLT_WRITE_ENABLE??'0')==='1');
+  readProtectCfg();
   $('#gv').readOnly=$('#gpuAutoV').getAttribute('aria-checked')==='true';
 
   $('#gpuReadout').textContent=fmtGpu(p.gpu_oc_result);
@@ -418,6 +441,7 @@ async function load(){
 
   await refreshGpuVolt();
   await readLiveVolt();
+  await readGuardState();
   await telemetryOnce();
 }
 
@@ -605,6 +629,60 @@ $('#limApply').onclick=async()=>{
   await sh(setConf({CPU_OC_MAX_PERCENT:pct,CPU_OC_MAX_KHZ:khz}));
   toast(`Limits: ${pct?pct+'%':'no % cap'} · ${khz?khz+' kHz':'(LUT cap)'}`);
   await readLiveVolt();
+};
+
+// ---------------- Thermal / battery guard ----------------
+function readProtectCfg(){
+  setTg($('#protEnable'),(cfg.PROTECT_ENABLE??'1')==='1');
+  const put=(sel,key,def)=>{
+    if(document.activeElement!==$(sel)) $(sel).value=cfg[key]??def;
+  };
+  put('#protTemp','PROTECT_SOC_TEMP_C',85);
+  put('#protTempRes','PROTECT_SOC_RESUME_C',75);
+  put('#protBat','PROTECT_BATTERY_PCT',10);
+  put('#protBatRes','PROTECT_BATTERY_RESUME_PCT',20);
+}
+function protVal(sel,def,lo,hi){
+  let v=Math.round(+$(sel).value);
+  if(!Number.isFinite(v)) v=def;
+  v=Math.max(lo,Math.min(hi,v));
+  $(sel).value=v;
+  return v;
+}
+async function readGuardState(){
+  const r=await sh(`echo GS=$(cat ${DIR}/guard_state 2>/dev/null); pgrep -f ${DIR}/thermal_guard.sh >/dev/null 2>&1 && echo GR=running || echo GR=stopped`);
+  const o=r.o||'';
+  const sm=o.match(/^GS=(.*)$/m), rm=o.match(/^GR=(.*)$/m);
+  const state=sm?sm[1].trim():'';
+  const run=rm?rm[1].trim():'unknown';
+  $('#protState').textContent=`guard: ${run}${state?' · '+state:''}`;
+  const bad=state.startsWith('throttled');
+  $('#protPill').textContent=bad?'throttled':run==='running'?'watching':'off';
+  $('#protPill').className='pill'+(bad?' fail':run==='running'?' on':'');
+}
+$('#protEnable').onclick=async()=>{
+  const on=$('#protEnable').getAttribute('aria-checked')!=='true';
+  setTg($('#protEnable'),on);
+  await sh(setConf({PROTECT_ENABLE:on?1:0}));
+  toast(on?'Guard enabled':'Guard disabled (firmware still throttles)');
+  await readGuardState();
+};
+$('#protApply').onclick=async()=>{
+  if(!live)return toast('Open this from KernelSU Manager to apply changes.');
+  const en=$('#protEnable').getAttribute('aria-checked')==='true'?1:0;
+  let t=protVal('#protTemp',85,40,110);
+  let tr=protVal('#protTempRes',75,30,105);
+  if(tr>=t){ tr=Math.max(30,t-10); $('#protTempRes').value=tr; }
+  let b=protVal('#protBat',10,0,100);
+  let br=protVal('#protBatRes',20,0,100);
+  if(b>0 && br<=b){ br=Math.min(100,b+5); $('#protBatRes').value=br; }
+  await sh(setConf({PROTECT_ENABLE:en,PROTECT_SOC_TEMP_C:t,PROTECT_SOC_RESUME_C:tr,
+    PROTECT_BATTERY_PCT:b,PROTECT_BATTERY_RESUME_PCT:br}));
+  cfg.PROTECT_ENABLE=String(en); cfg.PROTECT_SOC_TEMP_C=String(t);
+  cfg.PROTECT_SOC_RESUME_C=String(tr); cfg.PROTECT_BATTERY_PCT=String(b);
+  cfg.PROTECT_BATTERY_RESUME_PCT=String(br);
+  toast(en?`Guard: ${t}°C / ${b}% battery`:'Guard off');
+  await readGuardState();
 };
 
 

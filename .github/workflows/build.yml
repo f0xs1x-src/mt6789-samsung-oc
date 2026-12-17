@@ -255,7 +255,8 @@ jobs:
           # explicitly right before zipping.
           chmod 0755 "$STAGE"/bin/kopatch "$STAGE"/customize.sh "$STAGE"/service.sh \
             "$STAGE"/apply_oc.sh "$STAGE"/restore_oc.sh "$STAGE"/gpu_auto_volt.sh \
-            "$STAGE"/verify.sh "$STAGE"/selftest.sh "$STAGE"/uninstall.sh "$STAGE"/common.sh
+            "$STAGE"/verify.sh "$STAGE"/selftest.sh "$STAGE"/uninstall.sh "$STAGE"/common.sh \
+            "$STAGE"/thermal_guard.sh
 
           ( cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/overclock_mt6789/oc_mt6789_g99_ksu.zip" . -x ".*" )
 
