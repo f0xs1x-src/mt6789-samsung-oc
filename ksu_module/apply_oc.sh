@@ -6,6 +6,7 @@ M=/sys/module/overclock_mt6789/parameters
 CONFIG="$MODDIR/config/config.prop"
 LOG="$MODDIR/load.log"
 STATE="$MODDIR/applied_state"
+[ -f "$MODDIR/common.sh" ] && . "$MODDIR/common.sh"
 
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') [apply] $*" >> "$LOG" 2>/dev/null
@@ -52,6 +53,21 @@ fi
 
 [ -f "$CONFIG" ] && . "$CONFIG"
 
+# Push the runtime CPU OC limits and the live per-cluster voltage values from
+# config.prop into the loaded module. These were compile-time constants in the
+# original .ko; pushing them at every apply lets the WebUI change them live.
+push_cpu_limits() {
+    is_uint "${CPU_OC_MAX_PERCENT:-}" && echo "$CPU_OC_MAX_PERCENT" > "$M/cpu_oc_max_percent" 2>/dev/null
+    is_uint "${CPU_OC_MAX_KHZ:-}" && echo "$CPU_OC_MAX_KHZ" > "$M/cpu_oc_max_khz" 2>/dev/null
+    is_uint "${CPU_VOLT_HARD_MAX_RAW:-}" && echo "$CPU_VOLT_HARD_MAX_RAW" > "$M/cpu_volt_hard_max_raw" 2>/dev/null
+    is_uint "${CPU_VOLT_ABS_MAX_RAW:-}" && echo "$CPU_VOLT_ABS_MAX_RAW" > "$M/cpu_volt_abs_max_raw" 2>/dev/null
+    is_uint "${CPU_VOLT_MAX_DELTA_RAW:-}" && echo "$CPU_VOLT_MAX_DELTA_RAW" > "$M/cpu_volt_max_delta_raw" 2>/dev/null
+    is_uint "${CPU_VOLT_LIVE_LITTLE_RAW:-}" && echo "$CPU_VOLT_LIVE_LITTLE_RAW" > "$M/cpu_volt_live_little_raw" 2>/dev/null
+    is_uint "${CPU_VOLT_LIVE_BIG_RAW:-}" && echo "$CPU_VOLT_LIVE_BIG_RAW" > "$M/cpu_volt_live_big_raw" 2>/dev/null
+    is_uint "${CPU_VOLT_LIVE_PRIME_RAW:-}" && echo "$CPU_VOLT_LIVE_PRIME_RAW" > "$M/cpu_volt_live_prime_raw" 2>/dev/null
+}
+push_cpu_limits
+
 # Mode: no argument = boot path (honours AUTO_GPU/AUTO_CPU/AUTO_APPLY).
 # "gpu" or "cpu" = manual WebUI apply for one domain, ignoring the boot
 # toggles so a user can still apply live with Apply-on-boot turned off.
@@ -82,6 +98,32 @@ fi
 
 prev_gpu="$(sed -n '1p' "$STATE" 2>/dev/null)"
 prev_cpu="$(sed -n '2p' "$STATE" 2>/dev/null)"
+
+# applied_state is only trusted when it was written for THIS loaded module
+# instance (same boot, same load address) and the module itself still reports
+# the overclock as active. A state file that outlived a reinstall, a soft
+# reboot or an unload made the "already applied" shortcut skip the apply, so
+# the clocks never changed until Restore was pressed.
+cur_key="$(oc_instance_key 2>/dev/null)"
+stored_key="$(sed -n '3p' "$STATE" 2>/dev/null)"
+if [ -z "$cur_key" ] || [ "$stored_key" != "$cur_key" ]; then
+    [ -n "$prev_gpu$prev_cpu" ] && log "applied_state is from another module instance; ignoring it"
+    prev_gpu=none
+    prev_cpu=none
+fi
+if [ "$prev_gpu" != none ] && [ "$(oc_status_field gpu_active)" != 1 ]; then
+    log "GPU state says applied but the module reports it inactive; re-applying"
+    prev_gpu=none
+fi
+if [ "$prev_cpu" != none ] && [ "$(oc_status_field cpu_active)" != 1 ]; then
+    log "CPU state says applied but the module reports it inactive; re-applying"
+    prev_cpu=none
+fi
+# A manual Apply from the WebUI always writes the values, never skips.
+case "$mode" in
+    gpu) prev_gpu=none ;;
+    cpu) prev_cpu=none ;;
+esac
 gpu_state="${prev_gpu:-none}"
 cpu_state="${prev_cpu:-none}"
 
@@ -322,6 +364,6 @@ if [ "$apply_cpu" = "1" ]; then
     fi
 fi
 
-printf '%s\n%s\n' "${gpu_state:-none}" "${cpu_state:-none}" > "$STATE" 2>/dev/null
+printf '%s\n%s\n%s\n' "${gpu_state:-none}" "${cpu_state:-none}" "$(oc_instance_key 2>/dev/null)" > "$STATE" 2>/dev/null
 
 exit 0

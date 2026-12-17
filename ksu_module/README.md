@@ -14,6 +14,9 @@ Usage, defaults and limits are in the top-level `README.md`.
 | `restore_oc.sh` | Puts GPU/CPU back to stock for this boot |
 | `gpu_auto_volt.sh` | Derives the GPU voltage for a clock |
 | `verify.sh` | Status dump |
+| `uninstall.sh` | Run on removal: restores stock, tries to unload the `.ko`, deletes every file the module made |
+| `common.sh` | Shared helpers (loaded-build check, instance key, unload) |
+| `build_id` | Build id of the bundled `.ko`, written by the build |
 | `bin/kopatch` | Patches symbol CRCs and `vermagic` in the `.ko` |
 | `config/config.prop` | Clocks, voltage options, boot behaviour |
 | `config/device_profile.prop` | Allowed models and One UI major |
@@ -32,6 +35,33 @@ Usage, defaults and limits are in the top-level `README.md`.
 3. Rewrites `vermagic` to the running `uname -r`.
 4. Saves the patched file in the module folder and records the kernel in
    `flashed_kernel`.
+5. Looks for older `.ko` builds (see below), replaces or removes them, and
+   carries the previous `config.prop` values over.
+
+### Old build detection
+
+Every build carries an id (`version=` in the `.ko`, `build_id` in the zip).
+The installer compares it with:
+
+- the module **in kernel memory** (`/sys/module/overclock_mt6789/version`).
+  An install cannot replace running code; it tries `rmmod`, and if the module
+  cannot be unloaded it writes `reboot_required` and tells you to reboot;
+- the `.ko` of the previous install, other module folders that ship the same
+  `.ko` under a different id (disabled, their `.ko` removed), and stray copies
+  in `/data/local/tmp`.
+
+`service.sh` repeats the memory check on every boot, so a soft reboot after an
+update no longer keeps running the old build silently. Safety limits
+(`GPU_MAX_KHZ`, `CPU_*_MAX_KHZ`, voltage ceilings, `CPU_VOLT_WRITE_ENABLE`) are
+never copied from the old config.
+
+## Removal
+
+`uninstall.sh` restores stock, tries to unload the kernel module, then deletes
+the `.ko`, config, state files, logs and stray copies. `applied_state` is also
+bound to the loaded module instance (boot id + load address) and to the
+module's own `oc_status` parameter, so leftover state can no longer turn an
+Apply into a no-op.
 
 To change what the check accepts, edit `config/device_profile.prop`:
 
@@ -60,6 +90,14 @@ each step writes the clock and that step's derived little-cluster voltage in a
 single LUT update, then switches the voltage writer off again.
 `applied_state` remembers what was last applied, so repeated calls in one boot do
 not rewrite the LUT.
+
+`apply_oc.sh` (and `service.sh` on load) pushes the runtime CPU OC limits
+(`CPU_OC_MAX_PERCENT`, `CPU_OC_MAX_KHZ`) and per-cluster live voltages
+(`CPU_VOLT_LIVE_LITTLE_RAW`, `CPU_VOLT_LIVE_BIG_RAW`) into the module before
+applying. The WebUI's Live CPU voltage card writes those parameters and triggers
+`cpu_volt_live_apply=1` for an immediate one-shot LUT row 0 voltage write
+without a reboot; `cpu_volt_status` reports the effective limits and the live
+hardware voltage readback.
 
 ## Manual use
 

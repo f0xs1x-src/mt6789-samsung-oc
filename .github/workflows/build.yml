@@ -211,6 +211,10 @@ jobs:
           VM=$(strings overclock_mt6789.ko | grep '^vermagic=' | head -1)
           echo "$VM" | tee build-info.txt
           echo "expected release: $KERNEL_RELEASE" | tee -a build-info.txt
+          BID="$(make -s print-build-id)"
+          MV=$(strings overclock_mt6789.ko | grep '^version=' | head -1)
+          echo "build id: $BID" | tee -a build-info.txt
+          [ "$MV" = "version=$BID" ] || { echo "::error::module version '$MV' != build id '$BID'; stale-build detection would not work"; exit 1; }
           case "$VM" in
             "vermagic=$KERNEL_RELEASE "*) echo "vermagic release matches the phone." ;;
             *) echo "::error::vermagic does not start with the phone's uname -r; insmod will reject this module."; exit 1 ;;
@@ -234,6 +238,9 @@ jobs:
           cp -r ksu_module/. "$STAGE"/
           cp overclock_mt6789.ko "$STAGE"/oc_mt6789.ko
           install -m 0755 /tmp/kopatch "$STAGE"/bin/kopatch
+          # Build id used by customize.sh / service.sh to spot an old .ko.
+          make -s print-build-id > "$STAGE"/build_id
+          cat "$STAGE"/build_id
 
           # Keep the version from module.prop and tag it with the commit so CI
           # builds are distinguishable. versionCode follows the run number so
@@ -248,7 +255,7 @@ jobs:
           # explicitly right before zipping.
           chmod 0755 "$STAGE"/bin/kopatch "$STAGE"/customize.sh "$STAGE"/service.sh \
             "$STAGE"/apply_oc.sh "$STAGE"/restore_oc.sh "$STAGE"/gpu_auto_volt.sh \
-            "$STAGE"/verify.sh "$STAGE"/selftest.sh
+            "$STAGE"/verify.sh "$STAGE"/selftest.sh "$STAGE"/uninstall.sh "$STAGE"/common.sh
 
           ( cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/overclock_mt6789/oc_mt6789_g99_ksu.zip" . -x ".*" )
 

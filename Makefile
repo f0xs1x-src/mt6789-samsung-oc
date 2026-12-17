@@ -4,6 +4,13 @@ ARCH      := arm64
 
 obj-m := overclock_mt6789.o
 
+# Build id = version + hash of the module source. It ends up in the .ko as
+# MODULE_VERSION (/sys/module/overclock_mt6789/version) and in ksu_module/build_id,
+# so the installer can tell an old build from a new one.
+SRC_DIR     := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+OC_VERSION  := 1.0.0
+OC_BUILD_ID ?= $(OC_VERSION)-$(shell sha256sum $(SRC_DIR)overclock_mt6789.c 2>/dev/null | cut -c1-8)
+
 CLANG_PREBUILT_BIN := $(shell \
   grep -E "^CLANG_PREBUILT_BIN=" $(WORKSPACE)/common/build.config.common \
   2>/dev/null | cut -d= -f2 | head -1)
@@ -30,7 +37,14 @@ ccflags-y := \
   -Wno-pointer-to-int-cast \
   -Wno-unused-command-line-argument
 
+.PHONY: all clean install uninstall check-clang print-build-id
+
+print-build-id:
+	@echo $(OC_BUILD_ID)
+
 all:
+	@printf '#define OC_BUILD_ID "%s"\n' "$(OC_BUILD_ID)" > $(SRC_DIR)oc_build_id.h
+	@echo "  [overclock_mt6789] Build id: $(OC_BUILD_ID)"
 	@if [ -z "$(CLANG_PATH)" ]; then \
 		echo "ERROR: Clang not found under GKI prebuilts — check WORKSPACE ($(WORKSPACE)) and repo sync."; \
 		echo "  Run 'make check-clang WORKSPACE=...' to diagnose."; \
@@ -57,6 +71,7 @@ all:
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) clean
+	rm -f $(SRC_DIR)oc_build_id.h
 
 install:
 	adb push overclock_mt6789.ko /data/local/tmp/

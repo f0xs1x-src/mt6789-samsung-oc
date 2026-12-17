@@ -352,3 +352,42 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
     free(buf);
     return 0;
 }
+
+/*
+ * kopatch info FILE [KEY]
+ * Reads .modinfo (NUL separated "key=value" strings). Works the same on a
+ * patched and an unpatched .ko, because patching never touches `version=`.
+ * Exit codes: 0 found, 1 unreadable file / not ELF, 4 key not present.
+ */
+int ko_info(const char *path, const char *key) {
+    size_t file_size = 0;
+    uint8_t *buf = read_entire_file(path, &file_size);
+    if (!buf) return 1;
+
+    ElfSectionView mi;
+    if (!find_elf_section(buf, file_size, ".modinfo", &mi) || mi.size == 0) {
+        free(buf);
+        return 1;
+    }
+
+    size_t klen = key ? strlen(key) : 0;
+    int found = 0;
+    size_t pos = 0;
+    while (pos < mi.size) {
+        const char *entry = (const char *)(mi.data + pos);
+        size_t len = strnlen(entry, mi.size - pos);
+        if (len > 0) {
+            if (!key) {
+                printf("%s\n", entry);
+                found = 1;
+            } else if (len > klen && entry[klen] == '=' && strncmp(entry, key, klen) == 0) {
+                printf("%s\n", entry + klen + 1);
+                found = 1;
+                break;
+            }
+        }
+        pos += len + 1;
+    }
+    free(buf);
+    return found ? 0 : 4;
+}

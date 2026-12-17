@@ -14,7 +14,7 @@ pass the install check.
 |---|---|---|
 | `SM-A075*` | Galaxy A07 4G | tested (development unit) |
 | `SM-A155*` | Galaxy A15 4G | untested |
-| `SM-A165*` | Galaxy A16 4G | tested   |
+| `SM-A165*` | Galaxy A16 4G | untested |
 | `SM-A175*` | Galaxy A17 4G | tested   |
 | `SM-A245*` | Galaxy A24 4G | untested |
 
@@ -166,9 +166,33 @@ the same model, may stop earlier or later.
   all-core load the cluster drops back to 1.9 GHz, even when the SoC is cool.
   That happens in firmware (EEM/MCUPM), below what this module can reach.
 - **Big 2.6 GHz** hard-resets the phone, so big stops at 2.5 GHz. The module's
-  absolute CPU cap is 2.704 GHz.
+  absolute CPU cap is 2.704 GHz by default, but the caps are now **runtime
+  module parameters**, not compile-time constants: `cpu_oc_max_percent`
+  (default 80, `0` = percent cap off) and `cpu_oc_max_khz` (default 2704000,
+  `0` = the 4095 MHz LUT encoding ceiling). They live in `config/config.prop`
+  as `CPU_OC_MAX_PERCENT` / `CPU_OC_MAX_KHZ` and can be pushed live from the
+  WebUI. Raising them does **not** make higher clocks safe: big 2.6 GHz, GPU
+  1.7 GHz, and the EEM/MCUPM droop at 2.4+ GHz are hardware/firmware limits.
+  The limits are only a guard rail, not a stability guarantee.
+- The CPU voltage ceilings are also runtime parameters now: the validated
+  absolute ceiling is `cpu_volt_abs_max_raw` (default 112000 raw = 1.12 V) with
+  a hard clamp `cpu_volt_hard_max_raw` (default 115000 = 1.15 V, configurable
+  up to 129375). Above 1.15 V is untested on the G99.
 - The thermal policy starts pulling clocks down once the SoC is warm, normally
   around 45 to 50 C.
+
+### Live CPU voltage tuning
+
+The WebUI's **Live CPU voltage** card writes a cluster's LUT row 0 voltage
+field directly (`cpu_volt_live_little_raw` / `cpu_volt_live_big_raw`, raw
+10 uV units, `0` = stock/derived). It is a one-shot write via
+`cpu_volt_live_apply=1`; the guardian reassert stays gated off unless you turn
+on `CPU_VOLT_WRITE_ENABLE=1`. The little cluster's voltage write is the one
+validated in testing (`vproc11` moved from 825 mV to 912.5 mV under load);
+the big cluster's voltage field is EEM/MCUPM managed and writes do not move
+`vproc12` on the test unit, so treat big-cluster voltage as experimental.
+`cat /sys/module/overclock_mt6789/parameters/cpu_volt_status` shows the current
+effective limits and per-policy LUT row 0 `hw_volt`.
 
 ## Check and restore
 

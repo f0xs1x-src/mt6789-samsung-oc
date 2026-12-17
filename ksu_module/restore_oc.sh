@@ -12,6 +12,7 @@ MODDIR=${0%/*}
 M=/sys/module/overclock_mt6789/parameters
 LOG="$MODDIR/load.log"
 STATE="$MODDIR/applied_state"
+[ -f "$MODDIR/common.sh" ] && . "$MODDIR/common.sh"
 
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') [restore] $*" >> "$LOG" 2>/dev/null
@@ -72,6 +73,6 @@ fi
 
 # Keep the untouched domain's applied state, force the restored domains to
 # re-apply on the next service call.
-printf '%s\n%s\n' "$prev_gpu" "$prev_cpu" > "$STATE" 2>/dev/null
+printf '%s\n%s\n%s\n' "$prev_gpu" "$prev_cpu" "$(oc_instance_key 2>/dev/null)" > "$STATE" 2>/dev/null
 
 exit 0

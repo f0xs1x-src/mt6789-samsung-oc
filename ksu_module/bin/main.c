@@ -8,10 +8,14 @@ static void print_usage(void) {
     fprintf(stderr,
             "usage: kopatch patch INPUT.ko -o OUTPUT.ko "
             "[--crc-map F] [--module-dir D] [--extra-crcs F] "
-            "[--vermagic R] [--no-vermagic] [--strict]\n");
+            "[--vermagic R] [--no-vermagic] [--strict]\n"
+            "       kopatch info FILE.ko [KEY]\n");
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 3 && strcmp(argv[1], "info") == 0)
+        return ko_info(argv[2], argc >= 4 ? argv[3] : NULL);
+
     PatchConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
 

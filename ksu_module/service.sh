@@ -11,6 +11,7 @@ COUNT="$MODDIR/boot_attempts"
 FLASHED_FILE="$MODDIR/flashed_kernel"
 DEVICE_PROFILE="$MODDIR/config/device_profile.prop"
 EXTRA_CRCS="$MODDIR/config/extra_crcs.map"
+[ -f "$MODDIR/common.sh" ] && . "$MODDIR/common.sh"
 
 # Defaults; overridable by config/device_profile.prop
 EXPECTED_MODEL="SM-A075*"
@@ -84,7 +85,14 @@ apply_profile() {
 
 # KernelSU/Magisk module flags.
 [ -f "$MODDIR/disable" ] && { log "disabled flag present"; exit 0; }
-[ -f "$MODDIR/remove" ] && { log "remove flag present"; exit 0; }
+if [ -f "$MODDIR/remove" ]; then
+    # Being removed: hand the hardware back and try to drop the kernel module.
+    # Files are deleted by uninstall.sh, not here, so undoing the removal in
+    # the manager does not leave an empty module behind.
+    log "remove flag present; restoring stock"
+    oc_try_unload || log "kernel module still loaded; a reboot clears it"
+    exit 0
+fi
 
 if [ ! -f "$KO" ]; then
     log "missing module file: $KO"
@@ -102,11 +110,29 @@ if [ "$(cat /proc/sys/kernel/modules_disabled 2>/dev/null)" != "0" ]; then
     exit 0
 fi
 
-# If already loaded, just make sure the configured profile is active.
-if grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null; then
-    log "already loaded"
-    apply_profile
-    exit 0
+# Already loaded. /sys/module and the loaded code do not change until the
+# phone reboots, so after an update (or a soft reboot) the module in memory can
+# be an older build than the .ko on disk. Compare the two instead of assuming.
+if oc_is_loaded; then
+    LOADED_BUILD="$(oc_loaded_build)"
+    DISK_BUILD="$(oc_disk_build)"
+    if [ "$DISK_BUILD" != "unknown" ] && [ "$LOADED_BUILD" != "$DISK_BUILD" ]; then
+        log "loaded build '${LOADED_BUILD:-?}' differs from installed '$DISK_BUILD'; trying to unload"
+        if oc_try_unload; then
+            log "old build unloaded; loading the installed one"
+            rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required"
+        else
+            log "old build cannot be unloaded; reboot needed to run '$DISK_BUILD'"
+            printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$DISK_BUILD" > "$MODDIR/reboot_required"
+            apply_profile
+            exit 0
+        fi
+    else
+        rm -f "$MODDIR/reboot_required"
+        log "already loaded (build ${LOADED_BUILD:-?})"
+        apply_profile
+        exit 0
+    fi
 fi
 
 repatch_module() {
@@ -201,7 +227,7 @@ if [ "$rc" -eq 0 ] && grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null; th
     log "loaded OK via $loader"
     # Fresh module = stock tables. Force the first apply of this boot even if
     # applied_state is left over from the previous boot.
-    rm -f "$MODDIR/applied_state"
+    rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required"
     apply_profile
     sleep 10
     echo 0 > "$COUNT"

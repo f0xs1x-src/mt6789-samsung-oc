@@ -45,5 +45,7 @@ bool crc_table_get(const CrcTable *table, const char *symbol, uint32_t *out_crc)
 int crc_table_load_map(CrcTable *table, const char *filepath);
 int harvest_directory(CrcTable *table, const char *dir_path);
 int patch_ko_file(const PatchConfig *cfg, const CrcTable *table);
+/* Print .modinfo of a .ko. key==NULL: every key=value line; else only that value. */
+int ko_info(const char *path, const char *key);
 
 #endif /* KOPATCH_H */
