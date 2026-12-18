@@ -1,7 +1,7 @@
 name: Build (Samsung MT6789 / One UI 9 / Linux 6.12)
 
 # Builds overclock_mt6789.ko against the GKI android16-6.12 kernel using the
-# phone's own /proc/config.gz (config/mt6789_6.12.69.config), then forces the
+# phone's own /proc/config.gz (config/mt6789_6.12.config), then forces the
 # vermagic release string to match the phone's `uname -r` so insmod accepts it.
 
 on:
@@ -45,7 +45,7 @@ env:
   GKI_MANIFEST_BRANCH: ${{ inputs.manifest_branch || 'common-android16-6.12' }}
   KERNEL_RELEASE: ${{ inputs.kernel_release || '6.12.69-android16-6-abA075FXXU7DZJ5-4k' }}
   CLANG_VERSION: ${{ inputs.clang_version || 'r536225' }}
-  KERNEL_CONFIG: config/mt6789_6.12.69.config
+  KERNEL_CONFIG: config/mt6789_6.12.config
 
 jobs:
   build:
@@ -157,8 +157,6 @@ jobs:
         run: |
           cd ~/OSS/common
           cp "$GITHUB_WORKSPACE/overclock_mt6789/$KERNEL_CONFIG" .config
-          # CI-only tweaks. None of these change exported-symbol CRCs or
-          # vermagic; they just avoid needing Samsung/Kleaf-only inputs.
           scripts/config --disable DEBUG_INFO_BTF --disable DEBUG_INFO_BTF_MODULES \
             --disable RUST --disable TRIM_UNUSED_KSYMS --set-str UNUSED_KSYMS_WHITELIST "" \
             --disable MODULE_SIG --disable MODULE_SIG_FORCE --set-str LOCALVERSION "-4k"
@@ -236,31 +234,25 @@ jobs:
         run: |
           STAGE=$(mktemp -d)
           cp -r ksu_module/. "$STAGE"/
-          rm -rf "$STAGE"/bin/Makefile "$STAGE"/bin/*.c "$STAGE"/bin/*.h
           cp overclock_mt6789.ko "$STAGE"/oc_mt6789.ko
           install -m 0755 /tmp/kopatch "$STAGE"/bin/kopatch
-          # Build id used by customize.sh / service.sh to spot an old .ko.
+          rm -rf "$STAGE"/bin/Makefile \
+                 "$STAGE"/bin/*.c \
+                 "$STAGE"/bin/*.h
+          
           make -s print-build-id > "$STAGE"/build_id
           cat "$STAGE"/build_id
-
-          # Keep the version from module.prop and tag it with the commit so CI
-          # builds are distinguishable. versionCode follows the run number so
-          # each build is newer than the last (KernelSU compares it as an int).
+          
           SHORT_SHA="${GITHUB_SHA:0:7}"
           BASE_VER="$(sed -n 's/^version=//p' "$STAGE"/module.prop | head -n 1)"
           sed -i "s/^version=.*/version=${BASE_VER}-${SHORT_SHA}/" "$STAGE"/module.prop
           sed -i "s/^versionCode=.*/versionCode=${GITHUB_RUN_NUMBER}/" "$STAGE"/module.prop
           cat "$STAGE"/module.prop
-
-          # Checkout and packaging can drop the executable bit, so set it
-          # explicitly right before zipping.
           chmod 0755 "$STAGE"/bin/kopatch "$STAGE"/customize.sh "$STAGE"/service.sh \
             "$STAGE"/apply_oc.sh "$STAGE"/restore_oc.sh "$STAGE"/gpu_auto_volt.sh \
-            "$STAGE"/verify.sh "$STAGE"/selftest.sh "$STAGE"/uninstall.sh "$STAGE"/common.sh \
-            "$STAGE"/thermal_guard.sh
+            "$STAGE"/verify.sh "$STAGE"/selftest.sh "$STAGE"/uninstall.sh "$STAGE"/common.sh
 
           ( cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/overclock_mt6789/oc_mt6789_g99_ksu.zip" . -x ".*" )
-
           echo "Verifying the zip actually stored the executable bit:"
           python3 -c "import zipfile,sys; z=zipfile.ZipFile('oc_mt6789_g99_ksu.zip'); m=(z.getinfo('bin/kopatch').external_attr>>16)&0o777; print('bin/kopatch mode in zip:', oct(m)); sys.exit(0 if m&0o111 else 1)"
 

@@ -12,8 +12,6 @@ log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') [apply] $*" >> "$LOG" 2>/dev/null
 }
 
-# Sleep for a configurable number of milliseconds. Toybox sleep accepts a
-# fractional argument; fall back to whole seconds if it does not.
 sleep_ms() {
     ms="$1"
     case "$ms" in ''|*[!0-9]*) ms=0 ;; esac
@@ -31,8 +29,6 @@ is_uint() {
     esac
 }
 
-# Count GPU fault lines in the kernel log (used to detect a bad voltage/clock
-# right after an apply). Prints 0 if dmesg is unavailable.
 gpu_fault_count() {
     c="$(dmesg 2>/dev/null | grep -ci 'mali.*\(fault\|0x4002\)\|gpu.*reset')"
     is_uint "$c" || c=0
@@ -52,25 +48,6 @@ if [ ! -d "$M" ]; then
 fi
 
 [ -f "$CONFIG" ] && . "$CONFIG"
-
-# Push the runtime CPU OC limits and the live per-cluster voltage values from
-# config.prop into the loaded module. These were compile-time constants in the
-# original .ko; pushing them at every apply lets the WebUI change them live.
-push_cpu_limits() {
-    is_uint "${CPU_OC_MAX_PERCENT:-}" && echo "$CPU_OC_MAX_PERCENT" > "$M/cpu_oc_max_percent" 2>/dev/null
-    is_uint "${CPU_OC_MAX_KHZ:-}" && echo "$CPU_OC_MAX_KHZ" > "$M/cpu_oc_max_khz" 2>/dev/null
-    is_uint "${CPU_VOLT_HARD_MAX_RAW:-}" && echo "$CPU_VOLT_HARD_MAX_RAW" > "$M/cpu_volt_hard_max_raw" 2>/dev/null
-    is_uint "${CPU_VOLT_ABS_MAX_RAW:-}" && echo "$CPU_VOLT_ABS_MAX_RAW" > "$M/cpu_volt_abs_max_raw" 2>/dev/null
-    is_uint "${CPU_VOLT_MAX_DELTA_RAW:-}" && echo "$CPU_VOLT_MAX_DELTA_RAW" > "$M/cpu_volt_max_delta_raw" 2>/dev/null
-    is_uint "${CPU_VOLT_LIVE_LITTLE_RAW:-}" && echo "$CPU_VOLT_LIVE_LITTLE_RAW" > "$M/cpu_volt_live_little_raw" 2>/dev/null
-    is_uint "${CPU_VOLT_LIVE_BIG_RAW:-}" && echo "$CPU_VOLT_LIVE_BIG_RAW" > "$M/cpu_volt_live_big_raw" 2>/dev/null
-    is_uint "${CPU_VOLT_LIVE_PRIME_RAW:-}" && echo "$CPU_VOLT_LIVE_PRIME_RAW" > "$M/cpu_volt_live_prime_raw" 2>/dev/null
-}
-push_cpu_limits
-
-# Mode: no argument = boot path (honours AUTO_GPU/AUTO_CPU/AUTO_APPLY).
-# "gpu" or "cpu" = manual WebUI apply for one domain, ignoring the boot
-# toggles so a user can still apply live with Apply-on-boot turned off.
 mode="${1:-}"
 case "$mode" in
     ''|both)
@@ -98,12 +75,6 @@ fi
 
 prev_gpu="$(sed -n '1p' "$STATE" 2>/dev/null)"
 prev_cpu="$(sed -n '2p' "$STATE" 2>/dev/null)"
-
-# applied_state is only trusted when it was written for THIS loaded module
-# instance (same boot, same load address) and the module itself still reports
-# the overclock as active. A state file that outlived a reinstall, a soft
-# reboot or an unload made the "already applied" shortcut skip the apply, so
-# the clocks never changed until Restore was pressed.
 cur_key="$(oc_instance_key 2>/dev/null)"
 stored_key="$(sed -n '3p' "$STATE" 2>/dev/null)"
 if [ -z "$cur_key" ] || [ "$stored_key" != "$cur_key" ]; then
@@ -119,7 +90,7 @@ if [ "$prev_cpu" != none ] && [ "$(oc_status_field cpu_active)" != 1 ]; then
     log "CPU state says applied but the module reports it inactive; re-applying"
     prev_cpu=none
 fi
-# A manual Apply from the WebUI always writes the values, never skips.
+
 case "$mode" in
     gpu) prev_gpu=none ;;
     cpu) prev_cpu=none ;;
@@ -205,9 +176,6 @@ if [ "$apply_gpu" = "1" ]; then
                     *)    gpu_state="none" ;;
                 esac
 
-                # Fault guard: a clock/voltage this chip cannot hold shows up
-                # as new Mali fault/reset lines within a moment. Fall back to
-                # stock instead of leaving the GPU in a faulting state.
                 if [ "$gpu_state" != "none" ] && [ "${GPU_FAULT_GUARD:-1}" = "1" ]; then
                     sleep_ms 1500
                     faults_after="$(gpu_fault_count)"
@@ -244,6 +212,10 @@ if [ "$apply_cpu" = "1" ]; then
                 ll="$rounded"
             fi
             ll_max="${CPU_LITTLE_MAX_KHZ:-2600000}"
+            if [ "${CPU_VOLT_AUTO:-0}" != "1" ] && [ "${CPU_VOLT_WRITE_ENABLE:-0}" != "1" ] \
+               && [ "$ll_max" -gt "${CPU_NOVOLT_LITTLE_MAX_KHZ:-2100000}" ]; then
+                ll_max="${CPU_NOVOLT_LITTLE_MAX_KHZ:-2100000}"
+            fi
             if [ "$ll" -gt "$ll_max" ]; then
                 log "CPU little target $ll clamped to validated ceiling $ll_max"
                 ll="$ll_max"
@@ -258,20 +230,22 @@ if [ "$apply_cpu" = "1" ]; then
                 bb="$rounded"
             fi
             bb_max="${CPU_BIG_MAX_KHZ:-2500000}"
+            if [ "${CPU_VOLT_AUTO:-0}" != "1" ] && [ "${CPU_VOLT_WRITE_ENABLE:-0}" != "1" ] \
+               && [ "$bb_max" -gt "${CPU_NOVOLT_BIG_MAX_KHZ:-2300000}" ]; then
+                bb_max="${CPU_NOVOLT_BIG_MAX_KHZ:-2300000}"
+            fi
             if [ "$bb" -gt "$bb_max" ]; then
                 log "CPU big target $bb clamped to validated ceiling $bb_max"
                 bb="$bb_max"
             fi
         fi
 
-        # The one-shot mode is only used when the persistent writer is off.
-        if [ "${CPU_VOLT_AUTO:-1}" = "1" ] && [ "${CPU_VOLT_WRITE_ENABLE:-0}" != "1" ]; then
+        if [ "${CPU_VOLT_AUTO:-0}" = "1" ] && [ "${CPU_VOLT_WRITE_ENABLE:-0}" != "1" ]; then
             eff_mode=1
         else
             eff_mode=0
         fi
         desired="$ll $bb $eff_mode"
-
         if [ "$prev_cpu" = "$desired" ]; then
             log "CPU already applied: little=$ll big=$bb voltage_mode=$eff_mode"
             cpu_state="$desired"
@@ -279,16 +253,22 @@ if [ "$apply_cpu" = "1" ]; then
             echo 0 > "$M/cpu_volt_reassert"
             echo 0 > "$M/cpu_volt_write_enable"
             echo 1 > "$M/cpu_volt_follow"
-            # Per-chip trim on top of the LUT-derived voltage (default 0).
             case "${CPU_VOLT_OFFSET_RAW:-0}" in
                 ''|-|*[!0-9-]*|*?-*) echo 0 > "$M/cpu_volt_offset_raw" 2>/dev/null ;;
                 *) echo "${CPU_VOLT_OFFSET_RAW:-0}" > "$M/cpu_volt_offset_raw" 2>/dev/null ;;
             esac
 
-            cur_l="$(cat /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq 2>/dev/null)"
-            cur_b="$(cat /sys/devices/system/cpu/cpufreq/policy6/cpuinfo_max_freq 2>/dev/null)"
-            is_uint "$cur_l" || cur_l=2000000
-            is_uint "$cur_b" || cur_b=2200000
+            rep_l="$(cat "$M/cpu_little_rep_cpu" 2>/dev/null)"
+            rep_b="$(cat "$M/cpu_big_rep_cpu" 2>/dev/null)"
+            is_uint "$rep_l" && [ "$rep_l" -lt 64 ] || rep_l=0
+            is_uint "$rep_b" && [ "$rep_b" -lt 64 ] || rep_b=6
+            cur_l="$(cat /sys/devices/system/cpu/cpu$rep_l/cpufreq/cpuinfo_max_freq 2>/dev/null)"
+            cur_b="$(cat /sys/devices/system/cpu/cpu$rep_b/cpufreq/cpuinfo_max_freq 2>/dev/null)"
+            if ! is_uint "$cur_l" || ! is_uint "$cur_b"; then
+                log "CPU: cannot read cpuinfo_max_freq for cpu$rep_l/cpu$rep_b; refusing to guess a starting clock"
+                printf '%s\n%s\n%s\n' "${gpu_state:-none}" "none" "$(oc_instance_key 2>/dev/null)" > "$STATE" 2>/dev/null
+                exit 0
+            fi
             l="$(round_down "$cpu_step" "$cur_l")"
             b="$(round_down "$cpu_step" "$cur_b")"
             ll_target="$ll"
@@ -297,7 +277,9 @@ if [ "$apply_cpu" = "1" ]; then
             [ "$bb_target" -eq 0 ] && bb_target="$b"
 
             echo 0                                > "$M/cpu_little_volt_raw"
-            echo "${CPU_BIG_STOCK_VOLT_RAW:-77500}" > "$M/cpu_big_volt_raw"
+            echo "${CPU_BIG_STOCK_VOLT_RAW:-0}" > "$M/cpu_big_volt_raw"
+            echo 1 > "$M/cpu_volt_pin_nonlittle" 2>/dev/null
+            echo "${CPU_GUARD_FORCE_MAX:-0}" > "$M/cpu_guard_force_max" 2>/dev/null
 
             guard=0
             while { [ "$l" -ne "$ll_target" ] || [ "$b" -ne "$bb_target" ]; } && [ "$guard" -lt 30 ]; do
@@ -354,7 +336,6 @@ if [ "$apply_cpu" = "1" ]; then
                 OK:*) cpu_state="$desired" ;;
                 *)    cpu_state="none" ;;
             esac
-
             if [ "${CPU_STATS_REFRESH:-1}" = "1" ]; then
                 echo 1 > "$M/cpu_stats_refresh"
                 echo 2 > "$M/cpu_stats_refresh"

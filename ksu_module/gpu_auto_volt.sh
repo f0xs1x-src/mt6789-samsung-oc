@@ -71,9 +71,6 @@ parse_rows() {
     done
 }
 
-# Save every stock working OPP together with the signed volt at the same
-# frequency (0 if the signed table is not readable). Called once, only while
-# the working table is still stock.
 snapshot_table() {
     work="$(parse_rows < /proc/gpufreqv2/gpu_working_opp_table 2>/dev/null)"
     [ -n "$work" ] || return 1
@@ -128,7 +125,6 @@ if [ "$anchor_ok" != "1" ]; then
     line="$(head -n 1 /proc/gpufreqv2/gpu_working_opp_table 2>/dev/null)"
     f="$(echo "$line" | sed -n 's/.*freq: *\([0-9][0-9]*\).*/\1/p')"
     v="$(echo "$line" | sed -n 's/.*volt: *\([0-9][0-9]*\).*/\1/p')"
-
     if [ "$f" = "$REF_FREQ" ] && [ -n "$v" ] && [ "$v" -gt 0 ] && [ "$v" -le "$REF_SIGNED_VOLT" ]; then
         printf '%s %s\n' "$f" "$v" > "$ANCHOR"
         snapshot_table
@@ -145,16 +141,12 @@ fi
 
 avs_delta=$((REF_SIGNED_VOLT - av))
 chip_step="$STEP_VOLT"
-
-# Use the full stock snapshot when it exists; otherwise the fixed anchors apply.
 if [ -f "$TABLE" ]; then
     n=0
     f0=0; v0=0; f1=0; v1=0
     while read -r tf tv tsv; do
         case "${tf}${tv}${tsv}" in ''|*[!0-9]*) continue ;; esac
         n=$((n + 1))
-        # Smallest signed-vs-working margin of the top 3 OPPs = weakest
-        # silicon point, so the extrapolated voltage is never too low.
         if [ "$n" -le 3 ] && [ "$tsv" -gt 0 ] && [ "$tsv" -ge "$tv" ]; then
             m=$((tsv - tv))
             [ "$m" -lt "$avs_delta" ] && avs_delta="$m"
@@ -162,7 +154,6 @@ if [ -f "$TABLE" ]; then
         if [ "$n" -eq 1 ]; then f0="$tf"; v0="$tv"; fi
         if [ "$n" -eq 2 ]; then f1="$tf"; v1="$tv"; fi
     done < "$TABLE"
-    # This chip's own slope per 100 MHz between its top two OPPs.
     if [ "$f0" -gt "$f1" ] && [ "$v0" -gt "$v1" ] && [ "$f1" -gt 0 ]; then
         cs=$(( ((v0 - v1) * 100000 + (f0 - f1) - 1) / (f0 - f1) ))
         [ "$cs" -gt "$chip_step" ] && chip_step="$cs"
@@ -171,7 +162,6 @@ if [ -f "$TABLE" ]; then
 fi
 
 base=$((ANCHOR_1100_VOLT - avs_delta))
-
 if [ "$target" -le 1100000 ]; then
     out="$base"
 else
@@ -179,7 +169,6 @@ else
     out=$(( base + steps * chip_step ))
 fi
 
-# Manual per-chip trim from config/config.prop (raw units, 625 raw steps).
 offset=0
 if [ -r "$CONF" ]; then
     o="$(sed -n 's/^GPU_VOLT_OFFSET_RAW=//p' "$CONF" 2>/dev/null | head -n 1)"
@@ -191,11 +180,8 @@ fi
 [ "$offset" -lt "$OFFSET_MIN" ] && offset="$OFFSET_MIN"
 [ "$offset" -gt "$OFFSET_MAX" ] && offset="$OFFSET_MAX"
 out=$((out + offset))
-
-# Round up to the 625 raw step used by the signed/working tables.
 out=$(( (out + 624) / 625 * 625 ))
 
-# Never derive below the module's floor, even for 1.0-1.1 GHz targets.
 if [ "$out" -lt "$MIN_VOLT" ]; then
     out="$MIN_VOLT"
 fi

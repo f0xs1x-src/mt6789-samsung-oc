@@ -11,6 +11,10 @@
 #   1 = apply the profile below on every boot, honouring AUTO_GPU / AUTO_CPU
 AUTO_APPLY=0
 
+# Config revision. Bumped when a default changed for safety; an update from an
+# older revision does not carry over CPU_VOLT_AUTO / CPU_BIG_STOCK_VOLT_RAW.
+CONFIG_REV=2
+
 # ---------------- GPU ----------------
 # Voltage is derived, not a fixed per-clock constant:
 #   V = this chip's AVS-trimmed 1.1 GHz voltage
@@ -58,45 +62,30 @@ GPU_STEP_KHZ=100000
 GPU_STEP_DELAY_MS=300
 
 # ---------------- CPU ----------------
-# Stock is 2000000 kHz little / 2200000 kHz big. Defaults are the validated
-# sustained targets (2.4 / 2.5 GHz); higher clocks can be picked in the WebUI
-# within CPU_LITTLE_MAX_KHZ / CPU_BIG_MAX_KHZ.
+# Stock is 2000000 kHz little / 2200000 kHz big. The defaults below sit just
+# above stock; higher clocks can be picked from the WebUI.
 # Validated on the test unit:
 #   little 2400000 / big 2500000 at derived 93750 / stock 77500
 #   little 2500000 runs at the derived 96875 but the thermal/EEM policy drops
-#   the cluster to 1900000 under sustained all-core load, so treat 2.5 as
-#   burst-only. That 1.9 GHz drop is firmware (EEM/MCUPM/thermal HAL), not a
-#   module cap: the module's runtime limits are CPU_OC_MAX_PERCENT=0 (% cap
-#   off) and CPU_OC_MAX_KHZ=2704000 (2.704 GHz, above both targets).
+#   the cluster to 1900000 under sustained load, so treat 2.5 as burst-only.
 #   little 2600000 (derived 99375) also runs briefly, but is not sustained.
 #   big 2600000 caused a hard reset: vproc12 is EEM/MCUPM managed and the LUT
 #   voltage field does not drive it. Big stays at or below 2500000.
-#   The driver's runtime cpu_oc_max_khz default can be raised up to 4095000
-#   (12-bit LUT encoding limit) via CPU_OC_MAX_KHZ, but big 2.6 GHz already
-#   hard-resets and higher little clocks remain burst-only.
+#   Big 2800000 is impossible with this prebuilt .ko: its absolute CPU cap is
+#   2704000 kHz, and raising it needs a rebuilt module.
 AUTO_CPU=1
-CPU_LITTLE_TARGET_KHZ=2400000
-CPU_BIG_TARGET_KHZ=2500000
+CPU_LITTLE_TARGET_KHZ=2100000
+CPU_BIG_TARGET_KHZ=2300000
 CPU_LITTLE_MAX_KHZ=2600000
 CPU_BIG_MAX_KHZ=2500000
+# Ceilings that apply while CPU_VOLT_AUTO=0 (frequency-only writes, the default).
+# 2100000 / 2300000 is the profile that holds a frequency lock on the reference
+# build; going higher without a voltage step is untested on every model.
+# Set CPU_VOLT_AUTO=1 to unlock the ceilings above (experimental).
+CPU_NOVOLT_LITTLE_MAX_KHZ=2100000
+CPU_NOVOLT_BIG_MAX_KHZ=2300000
 CPU_STEP_KHZ=100000
 CPU_STEP_DELAY_MS=400
-
-# ---------------- Thermal / battery guard ----------------
-# Module-side safety net. When the SoC reaches PROTECT_SOC_TEMP_C or the
-# battery drops to PROTECT_BATTERY_PCT, thermal_guard.sh restores stock clocks;
-# once temperature falls to PROTECT_SOC_RESUME_C and battery reaches
-# PROTECT_BATTERY_RESUME_PCT it re-applies the profile that was active before.
-# 0 disables that limit. Re-read every PROTECT_POLL_SEC seconds.
-# Set high enough that the firmware's own EEM/MCUPM/thermal policy acts first;
-# this guard is the late cutoff, not the primary throttle. Firmware still
-# drops the little cluster to ~1.9 GHz under sustained all-core heat.
-PROTECT_ENABLE=1
-PROTECT_SOC_TEMP_C=85
-PROTECT_SOC_RESUME_C=75
-PROTECT_BATTERY_PCT=10
-PROTECT_BATTERY_RESUME_PCT=20
-PROTECT_POLL_SEC=5
 
 # The CPU LUT is calibrated per chip, so the module can derive a voltage from
 # its own rows 1 and 3. cpu_volt_follow must be 1 for that calculation.
@@ -110,8 +99,20 @@ CPU_VOLT_FOLLOW=1
 # vproc11 825000 -> 912500 under load in testing and survived a 60 s all-core
 # soak. Continuous reassertion is what corrupted the LUT, so the writer is
 # disabled again after each step.
-CPU_VOLT_AUTO=1
-CPU_BIG_STOCK_VOLT_RAW=77500
+# DEFAULT 0: only the frequency bits of LUT row 0 are written (same as Samsung's
+# own driver). 1 = experimental: also writes the unverified voltage field, which
+# was only validated on the A07 and is a suspect for rows being rejected by
+# firmware (cluster falling back to 1.9/2.1 GHz).
+CPU_VOLT_AUTO=0
+# 0 = keep the big cluster's own captured stock LUT voltage (recommended, works
+# on every model). A non-zero value is a fixed raw voltage; 77500 is the A07's.
+CPU_BIG_STOCK_VOLT_RAW=0
+
+# 0 = cpufreq/QoS owns policy->max: a frequency lock from a kernel manager,
+#     thermal throttling and userspace caps behave as on a stock kernel.
+# 1 = legacy: the module forces policy->max back to the OC clock every pass
+#     (overrides every limit, including your own lock).
+CPU_GUARD_FORCE_MAX=0
 
 # Manual per-chip trim added on top of the LUT-derived little-cluster voltage
 # (raw units, clamped to +-5000, never below the stock row voltage). 0 = off.
@@ -129,29 +130,3 @@ CPU_STATS_REFRESH=1
 # it. Leave it at 0 and use CPU_VOLT_AUTO=1, which writes once per step and
 # then switches the writer off.
 CPU_VOLT_WRITE_ENABLE=0
-
-# ---------------- CPU OC limits (runtime, no rebuild needed) ----------------
-# The 6.12 port hard-coded stock+80% and a 2.704 GHz absolute ceiling.
-# cpu_oc_max_percent / cpu_oc_max_khz are now module parameters, pushed at
-# boot. 0 for either disables that cap (percent cap off, or 4.095 GHz LUT
-# encoding ceiling respectively). The hard limits in the .ko are 1000% and
-# 4095000 kHz; anything above stock carries risk on your silicon.
-# Percent cap is off by default so it cannot clamp normal 2.4/2.5 GHz targets;
-# apply_oc.sh's own CPU_LITTLE_MAX_KHZ / CPU_BIG_MAX_KHZ ceilings still apply,
-# and the 2.704 GHz absolute ceiling stays on as the hard limit.
-CPU_OC_MAX_PERCENT=0
-CPU_OC_MAX_KHZ=2704000
-
-# ---------------- CPU per-cluster live voltage (raw, 10 uV) ----------------
-# 0 = stock/derived. Non-zero pins that cluster's LUT row 0 voltage field
-# directly. Applied instantly by the WebUI live tuner (one-shot write, the
-# guardian reassert stays gated off). Little = A55 cluster, Big = A76 cluster.
-# Big voltage is EEM/MCUPM managed on the G99 and writing it did not move
-# vproc12 in testing; treat big voltage as experimental.
-CPU_VOLT_LIVE_LITTLE_RAW=0
-CPU_VOLT_LIVE_BIG_RAW=0
-CPU_VOLT_LIVE_PRIME_RAW=0
-
-# Upper clamp for CPU_VOLT_ABS_MAX_RAW (raw, 10 uV). Default 115000 (1.15 V,
-# the validated ceiling); up to 129375. Raising above 115000 is untested.
-CPU_VOLT_HARD_MAX_RAW=115000

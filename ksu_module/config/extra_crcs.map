@@ -12,7 +12,7 @@
 #     differs still gets the values this build was tested with.
 #
 # These values match the SM-A075F kernel and were verified by loading the
-# patched .ko on the device (One UI 9, kernel 6.12.69). On another model, a
+# patched .ko on the device (One UI 9, kernel 6.12). On another model, a
 # symbol whose CRC differs makes kopatch --strict refuse to load; drop that
 # line (or add a per-model map) if you are porting.
 bus_find_device 2e26aecb

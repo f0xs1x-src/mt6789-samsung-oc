@@ -41,16 +41,12 @@ fail() { FAIL=$((FAIL + 1)); say "[FAIL] $*"; }
 warn() { WARN=$((WARN + 1)); say "[WARN] $*"; }
 info() { say "[INFO] $*"; }
 flush() { sync 2>/dev/null; }
-
-# uptime in centiseconds
 now_cs() {
     read -r u _ < /proc/uptime
     i="${u%.*}"; f="${u#*.}"; f="${f%${f#??}}"; f="${f#0}"; [ -n "$f" ] || f=0
     echo $((i * 100 + f))
 }
-
 rd() { [ -r "$1" ] && cat "$1" 2>/dev/null; }
-
 fault_count() {
     c="$(dmesg 2>/dev/null | grep -ci 'mali.*\(fault\|0x4002\)\|gpu.*reset')"
     case "$c" in ''|*[!0-9]*) c=0 ;; esac
@@ -227,7 +223,7 @@ check_drift() {
     flush
 }
 
-bench_run() {  # $1=cpu mask (hex)
+bench_run() {
     best=999999; k=0
     while [ $k -lt 3 ]; do
         t0="$(now_cs)"
@@ -239,7 +235,7 @@ bench_run() {  # $1=cpu mask (hex)
     echo "$best"
 }
 
-bench() {  # $1=label
+bench() {
     if ! command -v taskset >/dev/null 2>&1; then info "taskset missing, bench skipped"; return; fi
     sleep 2
     l="$(bench_run 1)"; b="$(bench_run 40)"
@@ -258,7 +254,7 @@ bench_compare() {
     rm -f /data/local/tmp/.oc_bench_stock /data/local/tmp/.oc_bench_oc
 }
 
-timeline() {  # $1=seconds  $2=load(0/1)
+timeline() {
     sec "Timeline ($1 s, load=$2)  t | cpu0 cur/max | cpu6 cur/max | gpu | soc temp | LUT row0"
     pids=""
     if [ "$2" = 1 ]; then
@@ -300,7 +296,6 @@ check_files
 check_module
 grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null || { summary; exit 1; }
 check_autovolt
-
 case "$MODE" in
     check)
         check_guardian
@@ -348,5 +343,4 @@ case "$MODE" in
         say "usage: selftest.sh [check|apply [keep]|watch [seconds] [load]]"
         ;;
 esac
-
 summary

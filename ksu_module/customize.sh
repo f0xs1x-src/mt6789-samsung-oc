@@ -5,12 +5,8 @@
 # vermagic to the running kernel.
 
 DEVICE_PROFILE="$MODPATH/config/device_profile.prop"
-
-# Defaults; overridable by config/device_profile.prop
-EXPECTED_MODEL="SM-A075*"
-# Optional space-separated extra model globs (same MT6789/One UI 9 base).
-EXPECTED_MODELS=""
-EXPECTED_ONEUI_MAJOR="8.5"
+EXPECTED_MODELS="SM-A075* SM-A155* SM-A165* SM-A175* SM-A245*"
+EXPECTED_ONEUI_MAJOR="9"
 REQUIRE_ONEUI=1
 
 [ -f "$DEVICE_PROFILE" ] && . "$DEVICE_PROFILE"
@@ -89,8 +85,7 @@ if [ ! -x "$MODPATH/bin/kopatch" ]; then
     abort "bin/kopatch could not be made executable"
 fi
 
-# Ensure every script is executable regardless of how the zip was built.
-for _f in apply_oc.sh restore_oc.sh gpu_auto_volt.sh service.sh verify.sh selftest.sh uninstall.sh common.sh thermal_guard.sh; do
+for _f in apply_oc.sh restore_oc.sh gpu_auto_volt.sh service.sh verify.sh selftest.sh uninstall.sh common.sh; do
     [ -f "$MODPATH/$_f" ] && chmod 0755 "$MODPATH/$_f"
 done
 chmod 0644 "$MODPATH/config/config.prop" "$MODPATH/config/device_profile.prop" \
@@ -114,24 +109,17 @@ mv -f "$MODPATH/oc_mt6789.ko.patched" "$MODPATH/oc_mt6789.ko"
 chmod 0644 "$MODPATH/oc_mt6789.ko"
 
 printf '%s\n' "$(uname -r)" > "$MODPATH/flashed_kernel"
-
-# ---------------------------------------------------------------------------
-# Old build detection. Runs only after the new .ko patched successfully, so a
-# failed install never leaves the previous module without its kernel module.
-# ---------------------------------------------------------------------------
 MODID="$(sed -n 's/^id=//p' "$MODPATH/module.prop" | head -n 1)"
 MODROOT=/data/adb/modules
 OLD="$MODROOT/$MODID"
 NEW_BUILD="$(oc_disk_build "$MODPATH")"
+ui_print " "
 ui_print "- Module build: $NEW_BUILD"
 
 ko_build() {
     "$MODPATH/bin/kopatch" info "$1" version 2>/dev/null | head -n 1
 }
 
-# 1. Is a different build running in kernel memory right now?
-#    /sys/module is not refreshed by installing a new file; only an unload or
-#    a reboot replaces the code.
 if oc_is_loaded; then
     LOADED_BUILD="$(oc_loaded_build)"
     if [ "$NEW_BUILD" = "unknown" ]; then
@@ -151,8 +139,6 @@ if oc_is_loaded; then
     fi
 fi
 
-# 2. Old .ko files on disk. The new patched one is in $MODPATH; every other
-#    copy of an older build is replaced (the module folder itself) or removed.
 if [ -f "$OLD/oc_mt6789.ko" ]; then
     OLD_BUILD="$(ko_build "$OLD/oc_mt6789.ko")"
     if [ "$OLD_BUILD" = "$NEW_BUILD" ] && [ "$NEW_BUILD" != "unknown" ]; then
@@ -161,15 +147,13 @@ if [ -f "$OLD/oc_mt6789.ko" ]; then
         ui_print "- Replacing installed kernel module build ${OLD_BUILD:-unknown} -> $NEW_BUILD"
     fi
 fi
-# Stale runtime state of the previous install must not survive into this one.
+
 if [ -d "$OLD" ]; then
-    for _f in applied_state boot_attempts flashed_kernel installed_build reboot_required guard_state guard_prev guard.pid; do
+    for _f in applied_state boot_attempts flashed_kernel installed_build reboot_required; do
         rm -f "$OLD/$_f" 2>/dev/null
     done
 fi
 
-# Same module shipped under another id: two loaders fight over one kernel
-# module. Remove their copy and disable them so only this one remains.
 for _d in "$MODROOT"/*/ /data/adb/modules_update/*/; do
     _d="${_d%/}"
     [ -d "$_d" ] || continue
@@ -183,7 +167,6 @@ for _d in "$MODROOT"/*/ /data/adb/modules_update/*/; do
     ui_print "  removed its kernel module and disabled it"
 done
 
-# Hand-pushed copies (Makefile 'install' target, manual adb push).
 for _f in /data/local/tmp/overclock_mt6789.ko /data/local/tmp/oc_mt6789.ko; do
     [ -f "$_f" ] || continue
     ui_print "- Removing stray kernel module copy: $_f"
@@ -191,30 +174,28 @@ for _f in /data/local/tmp/overclock_mt6789.ko /data/local/tmp/oc_mt6789.ko; do
 done
 
 printf '%s\n' "$NEW_BUILD" > "$MODPATH/installed_build"
-
-# 3. Keep the user's tuning across an update. Only keys that still exist in
-#    the new config are copied, and the safety limits always come from the new
-#    version, never from the old file.
 migrate_config() {
     _old="$OLD/config/config.prop"
     _new="$MODPATH/config/config.prop"
     [ -f "$_old" ] && [ -f "$_new" ] || return 0
     _n=0
+    _skip_rev=""
+    grep -q '^CONFIG_REV=2$' "$_old" || _skip_rev="CPU_VOLT_AUTO CPU_BIG_STOCK_VOLT_RAW"
     while IFS='=' read -r _k _v; do
         case "$_k" in
             ''|'#'*|*[!A-Z0-9_]*) continue ;;
+            CONFIG_REV) continue ;;
             GPU_MAX_KHZ|CPU_LITTLE_MAX_KHZ|CPU_BIG_MAX_KHZ|CPU_VOLT_WRITE_ENABLE|\
             CPU_VOLT_ABS_MAX_RAW|CPU_VOLT_MAX_DELTA_RAW) continue ;;
         esac
         case "$_v" in ''|-|*[!0-9-]*|*?-*) continue ;; esac
+        case " $_skip_rev " in *" $_k "*) continue ;; esac
         grep -q "^$_k=" "$_new" || continue
         sed -i "s/^$_k=.*/$_k=$_v/" "$_new" && _n=$((_n + 1))
     done < "$_old"
     ui_print "- Kept $_n setting(s) from the previous config"
 }
 migrate_config
-
-ui_print " "
 ui_print "- CRC patch complete"
 ui_print "- Patched kernel: $(uname -r | cut -d'-' -f1)"
 ui_print "- Re-patch on boot if kernel changes"

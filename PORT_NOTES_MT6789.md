@@ -191,3 +191,41 @@ Modul kernel tidak di-unload saat soft reboot, jadi OC yang aktif tetap aktif.
   frequency-only.
 - Kalau bootloop, modul berhenti mencoba setelah dua attempt. Buat file
   `disable` di folder modul lewat adb/KernelSU, atau hapus modulnya.
+
+## Fix: frequency lock / cluster stuck on 1.9 / 2.1 GHz (rev 2)
+
+Gejala: setelah OC, kernel manager tidak bisa lock freq, cluster jatuh ke baris
+stock kedua (little 1.9 GHz, big 2.1 GHz). Source UltraLemon tidak begitu.
+
+Penyebab yang ditemukan dari perbandingan kode (BELUM diuji di perangkat):
+
+1. **policy->max dipaksa.** Modul menulis `policy->max` langsung, padahal cpufreq
+   menghitung ulang min/max dari QoS request tiap ada refresh (tulis
+   scaling_min/max_freq, thermal, boost). Request yang masih di batas stock lama
+   (2.0/2.2 GHz) menjepit policy kembali ke stock -> baris 1.9/2.1. Guardian lalu
+   "mengejar" dengan menimpa `policy->max` tiap 250 ms, sehingga lock user dan
+   thermal ikut ditimpa. Sekarang: request QoS yang masih tepat di batas lama
+   dipindah ke batas OC (`oc_qos_follow`), request lain tidak disentuh, dan
+   guardian hanya memperbaiki ceiling OC (tabel/cpuinfo). Mode lama:
+   `cpu_guard_force_max=1` (otomatis aktif bila `freq_qos_update_request` tidak
+   ketemu lewat kallsyms; dipanggil lewat pointer, jadi tidak menambah CRC).
+2. **Tulis voltase LUT default aktif** (`CPU_VOLT_AUTO=1`). Source UltraLemon
+   hanya menulis bit frekuensi. Field bit 28:12 tidak pernah dipakai driver
+   Samsung dan pernah merusak LUT row 0. Default sekarang `CPU_VOLT_AUTO=0`, dan
+   clock dibatasi 2.1/2.3 GHz selama voltase tidak ditulis. Mode lama masih ada.
+3. **Konstanta A07 di model lain.** `CPU_BIG_STOCK_VOLT_RAW=77500` dan clock awal
+   2000000/2200000 diganti: big memakai voltase stock yang ditangkap modul
+   (`cpu_volt_pin_nonlittle`), clock awal dibaca dari CPU representatif.
+4. `policy->max` user yang lebih rendah dari batas atas tidak lagi ditimpa saat apply.
+
+Cara verifikasi (read-only):
+
+```sh
+P=/sys/module/overclock_mt6789/parameters
+cat $P/cpu_limits   # qos_max_agg < clock OC = ada pembatas lain; lut0 != table0 = firmware menulis ulang LUT
+cat $P/oc_status    # qos=1 artinya mode QoS aktif
+```
+
+Kalau cluster tetap turun ke 1.9/2.1 padahal `qos_max_agg` >= clock OC dan
+`lut0 == table0`, batasnya ada di firmware (MCUPM/EEM) dan tidak bisa diperbaiki
+dari modul ini. Kirim output `cpu_limits` + `dmesg | grep oc_mt6789`.

@@ -353,12 +353,6 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
     return 0;
 }
 
-/*
- * kopatch info FILE [KEY]
- * Reads .modinfo (NUL separated "key=value" strings). Works the same on a
- * patched and an unpatched .ko, because patching never touches `version=`.
- * Exit codes: 0 found, 1 unreadable file / not ELF, 4 key not present.
- */
 int ko_info(const char *path, const char *key) {
     size_t file_size = 0;
     uint8_t *buf = read_entire_file(path, &file_size);

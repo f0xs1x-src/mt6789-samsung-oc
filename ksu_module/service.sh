@@ -13,15 +13,11 @@ DEVICE_PROFILE="$MODDIR/config/device_profile.prop"
 EXTRA_CRCS="$MODDIR/config/extra_crcs.map"
 [ -f "$MODDIR/common.sh" ] && . "$MODDIR/common.sh"
 
-# Defaults; overridable by config/device_profile.prop
-EXPECTED_MODEL="SM-A075*"
-# Optional space-separated extra model globs (same MT6789/One UI 9 base).
-EXPECTED_MODELS=""
-EXPECTED_ONEUI_MAJOR="8.5"
+EXPECTED_MODELS="SM-A075* SM-A155* SM-A165* SM-A175* SM-A245*"
+EXPECTED_ONEUI_MAJOR="9"
 REQUIRE_ONEUI=1
 
 [ -f "$DEVICE_PROFILE" ] && . "$DEVICE_PROFILE"
-
 mkdir -p "$MODDIR" 2>/dev/null
 
 log() {
@@ -83,24 +79,8 @@ apply_profile() {
     fi
 }
 
-start_guard() {
-    [ -f "$MODDIR/thermal_guard.sh" ] || return 0
-    if command -v pgrep >/dev/null 2>&1; then
-        pgrep -f "$MODDIR/thermal_guard.sh" >/dev/null 2>&1 && return 0
-    else
-        _pid="$(cat "$MODDIR/guard.pid" 2>/dev/null)"
-        case "$_pid" in ''|*[!0-9]*) ;; *) kill -0 "$_pid" 2>/dev/null && return 0 ;; esac
-    fi
-    rm -f "$MODDIR/guard.pid" 2>/dev/null
-    nohup sh "$MODDIR/thermal_guard.sh" >> "$LOG" 2>&1 < /dev/null &
-}
-
-# KernelSU/Magisk module flags.
 [ -f "$MODDIR/disable" ] && { log "disabled flag present"; exit 0; }
 if [ -f "$MODDIR/remove" ]; then
-    # Being removed: hand the hardware back and try to drop the kernel module.
-    # Files are deleted by uninstall.sh, not here, so undoing the removal in
-    # the manager does not leave an empty module behind.
     log "remove flag present; restoring stock"
     oc_try_unload || log "kernel module still loaded; a reboot clears it"
     exit 0
@@ -122,9 +102,6 @@ if [ "$(cat /proc/sys/kernel/modules_disabled 2>/dev/null)" != "0" ]; then
     exit 0
 fi
 
-# Already loaded. /sys/module and the loaded code do not change until the
-# phone reboots, so after an update (or a soft reboot) the module in memory can
-# be an older build than the .ko on disk. Compare the two instead of assuming.
 if oc_is_loaded; then
     LOADED_BUILD="$(oc_loaded_build)"
     DISK_BUILD="$(oc_disk_build)"
@@ -136,14 +113,12 @@ if oc_is_loaded; then
         else
             log "old build cannot be unloaded; reboot needed to run '$DISK_BUILD'"
             printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$DISK_BUILD" > "$MODDIR/reboot_required"
-            start_guard
             apply_profile
             exit 0
         fi
     else
         rm -f "$MODDIR/reboot_required"
         log "already loaded (build ${LOADED_BUILD:-?})"
-        start_guard
         apply_profile
         exit 0
     fi
@@ -156,7 +131,6 @@ repatch_module() {
     fi
 
     rm -f "$KO.tmp"
-
     log "kernel changed; re-patching from current device modules"
     "$KOPATCH" patch "$KO" \
         --module-dir /vendor/lib/modules \
@@ -181,7 +155,6 @@ repatch_module() {
 }
 
 FLASHED_KERNEL="$(cat "$FLASHED_FILE" 2>/dev/null)"
-
 if [ -z "$FLASHED_KERNEL" ] || [ "$FLASHED_KERNEL" != "$CURRENT_KERNEL" ]; then
     log "flashed_kernel='${FLASHED_KERNEL:-none}' current='$CURRENT_KERNEL'"
 
@@ -191,7 +164,6 @@ if [ -z "$FLASHED_KERNEL" ] || [ "$FLASHED_KERNEL" != "$CURRENT_KERNEL" ]; then
     fi
 fi
 
-# Wait for Android to finish booting.
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ] && [ "$i" -lt 90 ]; do
     sleep 2
@@ -202,15 +174,12 @@ if [ "$(getprop sys.boot_completed)" != "1" ]; then
     exit 0
 fi
 
-# Wait briefly for the MTK gpufreq interface.
 i=0
 while [ ! -e /proc/gpufreqv2/gpufreq_status ] && [ "$i" -lt 60 ]; do
     sleep 1
     i=$((i + 1))
 done
 [ -e /proc/gpufreqv2/gpufreq_status ] || log "warning: gpufreqv2 not present; loading anyway"
-
-# Bootloop guard: persist the attempt BEFORE insmod.
 attempts="$(cat "$COUNT" 2>/dev/null)"
 case "$attempts" in
     ''|*[!0-9]*) attempts=0 ;;
@@ -225,11 +194,9 @@ sync
 
 log "loading $KO (attempt $attempts; kernel $CURRENT_KERNEL)"
 chmod 0644 "$KO" 2>/dev/null
-
 insmod "$KO"
 rc=$?
 loader="insmod"
-
 if [ "$rc" -ne 0 ] && [ -x /data/adb/ksu/bin/ksud ]; then
     log "insmod failed rc=$rc; trying ksud insmod"
     /data/adb/ksu/bin/ksud insmod "$KO"
@@ -239,11 +206,7 @@ fi
 
 if [ "$rc" -eq 0 ] && grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null; then
     log "loaded OK via $loader"
-    # Fresh module = stock tables. Force the first apply of this boot even if
-    # applied_state is left over from the previous boot.
-    rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required" \
-          "$MODDIR/guard_state" "$MODDIR/guard_prev"
-    start_guard
+    rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required"
     apply_profile
     sleep 10
     echo 0 > "$COUNT"

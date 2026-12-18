@@ -121,6 +121,17 @@ typedef void (*fn_stats_create_t)(struct cpufreq_policy *policy);
 static fn_stats_free_t   sym_cpufreq_stats_free_table;
 static fn_stats_create_t sym_cpufreq_stats_create_table;
 
+/*
+ * cpufreq limit handling. Both are resolved through kallsyms at init, never
+ * linked, so they add nothing to the module's __versions table and cannot make
+ * kopatch --strict refuse an install. If either is missing the module falls
+ * back to the old behaviour (see cpu_guard_force_max below).
+ */
+typedef int  (*fn_qos_update_t)(struct freq_qos_request *req, s32 new_value);
+typedef void (*fn_update_limits_t)(unsigned int cpu);
+static fn_qos_update_t    sym_freq_qos_update_request;
+static fn_update_limits_t sym_cpufreq_update_limits;
+
 #define MFG_PLL_NAME "mfgpll"
 
 #define APMIXED_PHYS     0x1000C000UL
@@ -552,18 +563,6 @@ MODULE_PARM_DESC(gpu_oc_apply, "Write 1 to apply gpu_target_khz/volt/vsram to OP
 #define CPU_VOLT_DELTA_DEFAULT  20000U
 #define CPU_VOLT_ABS_DEFAULT    112000U
 #define CPU_VOLT_ABS_HARD_MAX   115000U
-/* Physical uppermost clamp for cpu_volt_hard_max_raw (raw, 10 uV). The GPU
- * regulator on this platform tops out around 1.29 V; keep the same order of
- * magnitude. Anything above the validated 1.15 V is untested. */
-#define CPU_VOLT_ABS_HARD_MAX_LIMIT 129375U
-/*
- * Absolute LUT voltage ceiling the tuner will accept, raw units (10 uV).
- * The static clamp above (1.15 V) was the 6.12 port's validated ceiling;
- * cpu_volt_abs_max_raw can now be raised above it up to cpu_volt_hard_max_raw.
- * The vendor regulator supports well beyond this; exceeding it is at your
- * own risk and was never validated on the test unit.
- */
-static unsigned int cpu_volt_hard_max_raw = CPU_VOLT_ABS_HARD_MAX;
 
 enum {
 	REG_FREQ_LUT_TABLE,
@@ -704,84 +703,9 @@ static int discover_cpu_policy_representatives(void)
 	return 0;
 }
 
-/*
- * Hard hardware-encodable ceiling: LUT_FREQ is a 12-bit MHz field, so the
- * highest frequency the LUT row can express is 4095 MHz.
- */
-#define CPU_OC_HARD_MAX_KHZ        4095000U
-#define CPU_OC_HARD_MAX_PERCENT    1000U
-/* Lowest LUT voltage (raw, 10 uV units) the live/manual tuner accepts. */
-#define CPU_VOLT_ABS_MIN           50000U
+#define MAX_OC_PERCENT_OVER_STOCK  80
 
-/*
- * Runtime CPU OC limits. The 6.12 port used to hard-code stock+80% and a
- * 2.704 GHz absolute cap; both are now module parameters, so the limits can
- * be changed (or switched off) live instead of requiring a rebuild:
- *   cpu_oc_max_percent = 0 disables the percentage-over-stock cap
- *   cpu_oc_max_khz     = 0 means the 4.095 GHz LUT encoding ceiling
- * Both are clamped to their hard bounds on write.
- */
-static unsigned int cpu_oc_max_percent;              /* 0 = % cap disabled */
-static unsigned int cpu_oc_max_khz = CPU_OC_HARD_MAX_KHZ;
-
-static int cpu_oc_max_percent_set(const char *val, const struct kernel_param *kp)
-{
-	unsigned int v;
-	int ret = kstrtouint(val, 0, &v);
-
-	if (ret)
-		return ret;
-	if (v > CPU_OC_HARD_MAX_PERCENT)
-		v = CPU_OC_HARD_MAX_PERCENT;
-	cpu_oc_max_percent = v;
-	return 0;
-}
-static const struct kernel_param_ops cpu_oc_max_percent_ops = {
-	.set = cpu_oc_max_percent_set,
-	.get = param_get_uint,
-};
-module_param_cb(cpu_oc_max_percent, &cpu_oc_max_percent_ops,
-		&cpu_oc_max_percent, 0644);
-MODULE_PARM_DESC(cpu_oc_max_percent,
-	"Max OC percentage over stock freq; 0 = percentage cap disabled (hard max 1000)");
-
-static int cpu_oc_max_khz_set(const char *val, const struct kernel_param *kp)
-{
-	unsigned int v;
-	int ret = kstrtouint(val, 0, &v);
-
-	if (ret)
-		return ret;
-	if (v == 0 || v > CPU_OC_HARD_MAX_KHZ)
-		v = CPU_OC_HARD_MAX_KHZ;
-	cpu_oc_max_khz = v;
-	return 0;
-}
-static const struct kernel_param_ops cpu_oc_max_khz_ops = {
-	.set = cpu_oc_max_khz_set,
-	.get = param_get_uint,
-};
-module_param_cb(cpu_oc_max_khz, &cpu_oc_max_khz_ops, &cpu_oc_max_khz, 0644);
-MODULE_PARM_DESC(cpu_oc_max_khz,
-	"Absolute CPU OC ceiling in KHz; 0 = LUT encoding ceiling (4095000)");
-
-/* Effective frequency cap for one cluster. */
-static unsigned int cluster_cap_khz(unsigned int orig_khz)
-{
-	unsigned int cap = cpu_oc_max_khz ? cpu_oc_max_khz : CPU_OC_HARD_MAX_KHZ;
-	unsigned int pct = min_t(unsigned int, cpu_oc_max_percent,
-				 CPU_OC_HARD_MAX_PERCENT);
-
-	if (cap > CPU_OC_HARD_MAX_KHZ)
-		cap = CPU_OC_HARD_MAX_KHZ;
-	if (pct) {
-		unsigned int pct_cap = orig_khz + (orig_khz * pct) / 100;
-
-		if (pct_cap < cap)
-			cap = pct_cap;
-	}
-	return cap;
-}
+#define MAX_OC_ABSOLUTE_KHZ  2704000U
 
 static unsigned int cpu_ll_target_khz = 0; /* exposed as cpu_little_target_khz */
 static unsigned int cpu_b_target_khz  = 0; /* exposed as cpu_big_target_khz */
@@ -875,6 +799,19 @@ static const struct kernel_param_ops cpu_prime_volt_ops = {
 static unsigned int cpu_volt_reassert = 1;
 /* Signed per-chip trim added to the LUT-derived voltage (raw), +-5000 max. */
 static int cpu_volt_offset_raw;
+/*
+ * 0 (default): the guardian only repairs the OC table/cpuinfo ceiling and lets
+ *              cpufreq core + QoS own policy->min/max, so a frequency lock set
+ *              from a kernel manager, thermal throttling and userspace caps
+ *              behave exactly as on a stock kernel.
+ * 1          : legacy behaviour, force policy->max back to the OC target every
+ *              guardian pass (overrides userspace/thermal limits). Also used
+ *              automatically when the QoS helpers could not be resolved.
+ */
+static unsigned int cpu_guard_force_max;
+/* 1 (default): big/prime clusters keep their captured stock LUT voltage; only
+ * the little cluster derives a voltage from its LUT slope. */
+static unsigned int cpu_volt_pin_nonlittle = 1;
 static unsigned int g_ll_applied_volt, g_b_applied_volt;
 static bool g_ll_voltage_active, g_b_voltage_active;
 
@@ -895,38 +832,21 @@ MODULE_PARM_DESC(cpu_volt_write_enable, "DANGEROUS, default 0: actually write th
 module_param(cpu_volt_max_delta_raw, uint, 0644);
 MODULE_PARM_DESC(cpu_volt_max_delta_raw, "Maximum LUT voltage increase over stock, raw mV*100; default +200mV");
 module_param(cpu_volt_abs_max_raw, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_abs_max_raw, "Final LUT voltage ceiling raw mV*100; hard-clamped to cpu_volt_hard_max_raw (default/validated 115000 = 1.15V)");
-module_param(cpu_volt_hard_max_raw, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_hard_max_raw, "Upper clamp for cpu_volt_abs_max_raw, raw mV*100 (default 115000; up to 129375). Raising this above 115000 is untested on the G99.");
+MODULE_PARM_DESC(cpu_volt_abs_max_raw, "Final LUT voltage ceiling raw mV*100; hard-clamped to 115000 (1.15V)");
 module_param_named(cpu_little_volt_raw, cpu_ll_volt_raw, uint, 0644);
 MODULE_PARM_DESC(cpu_little_volt_raw, "Explicit A55 idx0 LUT voltage raw mV*100; 0=derive from LUT slope");
 module_param_named(cpu_big_volt_raw, cpu_b_volt_raw, uint, 0644);
 MODULE_PARM_DESC(cpu_big_volt_raw, "Explicit Big/A76 idx0 LUT voltage raw mV*100; 0=derive from LUT slope");
 module_param_cb(cpu_prime_volt_raw, &cpu_prime_volt_ops, &cpu_prime_volt_raw, 0644);
 MODULE_PARM_DESC(cpu_prime_volt_raw, "Explicit Prime idx0 LUT voltage raw mV*100; only used when a third CPU policy is detected; 0=derive from LUT slope");
+module_param(cpu_guard_force_max, uint, 0644);
+MODULE_PARM_DESC(cpu_guard_force_max, "0=let cpufreq/QoS own policy->max (userspace freq lock and thermal limits work); 1=legacy: force policy->max to the OC target every pass");
+module_param(cpu_volt_pin_nonlittle, uint, 0644);
+MODULE_PARM_DESC(cpu_volt_pin_nonlittle, "1=big/prime clusters keep their stock LUT voltage unless cpu_big_volt_raw is set; 0=derive from LUT slope");
 module_param(cpu_volt_offset_raw, int, 0644);
 MODULE_PARM_DESC(cpu_volt_offset_raw, "Per-chip trim added to the LUT-derived idx0 voltage, raw mV*100, clamped to +-5000, never below the stock row voltage; 0=off");
 module_param(cpu_volt_reassert, uint, 0644);
 MODULE_PARM_DESC(cpu_volt_reassert, "1=reassert LUT voltage if EEM/SVS overwrites it; 0=off");
-/*
- * Live (one-shot) per-cluster LUT row 0 voltage tuner. These values take
- * priority over cpu_*_volt_raw when a clock is applied, and are written to
- * hardware immediately by cpu_volt_live_apply=1. 0 = use the stock/driven
- * value. Units are the raw LUT field (10 uV; 80625 = 806.25 mV).
- */
-static unsigned int cpu_volt_live_ll_raw;
-static unsigned int cpu_volt_live_b_raw;
-static unsigned int cpu_volt_live_p_raw;
-module_param_named(cpu_volt_live_little_raw, cpu_volt_live_ll_raw, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_live_little_raw,
-	"Live little-cluster LUT row 0 voltage raw (0=stock/derived); write cpu_volt_live_apply=1 to commit");
-module_param_named(cpu_volt_live_big_raw, cpu_volt_live_b_raw, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_live_big_raw,
-	"Live big-cluster LUT row 0 voltage raw (0=stock/derived); write cpu_volt_live_apply=1 to commit");
-module_param_named(cpu_volt_live_prime_raw, cpu_volt_live_p_raw, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_live_prime_raw,
-	"Live prime-cluster LUT row 0 voltage raw (0=stock/derived); write cpu_volt_live_apply=1 to commit");
-static char cpu_volt_live_result[256] = "not applied yet";
 /* Requested CPU minimums are kept independently from cpufreq_policy.
  * Some MTK drivers rebuild policy limits and overwrite policy->min. */
 static unsigned int g_ll_requested_min_khz;
@@ -953,288 +873,10 @@ static unsigned int g_ll_orig_khz, g_b_orig_khz;
 static unsigned int g_ll_orig_volt, g_b_orig_volt;
 static bool         g_ll_have_orig, g_b_have_orig;
 
-static unsigned int cpu_volt_abs_max(void);
-static int quiesce_off_idx0(struct cpufreq_policy *policy,
-			    struct cpufreq_mtk_mirror *c,
-			    struct freq_qos_request *qos_req);
-
-static unsigned int *cluster_live_volt_ptr(unsigned int rep_cpu)
-{
-	if (rep_cpu == cpu_ll_rep_cpu)
-		return &cpu_volt_live_ll_raw;
-	if (rep_cpu == cpu_b_rep_cpu)
-		return &cpu_volt_live_b_raw;
-	if (cpu_policy_count >= 3 && rep_cpu == cpu_prime_rep_cpu)
-		return &cpu_volt_live_p_raw;
-	return NULL;
-}
-
-static unsigned int cluster_override_volt(unsigned int rep_cpu)
-{
-	unsigned int *lp = cluster_live_volt_ptr(rep_cpu);
-	unsigned int live = 0;
-
-	if (lp)
-		live = *lp;
-	if (live)
-		return live;
-	if (rep_cpu == cpu_ll_rep_cpu)
-		return cpu_ll_volt_raw;
-	if (rep_cpu == cpu_b_rep_cpu)
-		return cpu_b_volt_raw;
-	if (cpu_policy_count >= 3 && rep_cpu == cpu_prime_rep_cpu)
-		return cpu_prime_volt_raw;
-	return 0;
-}
-
-/*
- * One-shot live voltage write: reads the current LUT row 0 frequency bits and
- * writes the LUT_VOLT field of the same row directly, then commits the value
- * to cpu_volt_live_*_raw so a later frequency apply reuses it. The write is
- * clamped to the same delta/absolute limits as patch_cluster_idx0().
- * Returns 0 on success, negative errno otherwise.
- */
-static int cpu_live_volt_apply_one(unsigned int rep_cpu, unsigned int want_raw,
-				   unsigned int *applied_out)
-{
-	struct cpufreq_policy *policy;
-	struct cpufreq_mtk_mirror *c;
-	unsigned int orig_volt, val, delta_max, abs_max;
-	u32 raw;
-	int policy_idx;
-
-	policy = cpufreq_cpu_get(rep_cpu);
-	if (!policy || !policy->driver_data) {
-		if (policy)
-			cpufreq_cpu_put(policy);
-		return -ENODEV;
-	}
-	c = (struct cpufreq_mtk_mirror *)policy->driver_data;
-	policy_idx = cpu_policy_index(rep_cpu);
-
-	if (policy_idx >= 0 && cpu_policy_have_orig[policy_idx])
-		orig_volt = cpu_policy_orig_volt[policy_idx];
-	else if (rep_cpu == cpu_ll_rep_cpu && g_ll_have_orig)
-		orig_volt = g_ll_orig_volt;
-	else if (rep_cpu == cpu_b_rep_cpu && g_b_have_orig)
-		orig_volt = g_b_orig_volt;
-	else
-		orig_volt = FIELD_GET(LUT_VOLT,
-				readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE]));
-
-	delta_max = cpu_volt_max_delta_raw;
-	abs_max = cpu_volt_abs_max();
-
-	if (want_raw == 0)
-		val = orig_volt;
-	else
-		val = DIV_ROUND_UP(want_raw, CPU_VOLT_STEP_RAW) * CPU_VOLT_STEP_RAW;
-
-	if (val < orig_volt) {
-		cpufreq_cpu_put(policy);
-		return -ERANGE;
-	}
-	if (val > abs_max || val - orig_volt > delta_max) {
-		cpufreq_cpu_put(policy);
-		return -EOVERFLOW;
-	}
-
-	/*
-	 * Nudge the cluster off idx0 before poking its LUT row 0, the same
-	 * quiesce window patch_cluster_idx0() uses, so the hardware is not
-	 * regulating from the row being rewritten.
-	 */
-	{
-		struct freq_qos_request qos_req;
-		int qret = quiesce_off_idx0(policy, c, &qos_req);
-
-		if (qret) {
-			cpufreq_cpu_put(policy);
-			return qret;
-		}
-		raw = readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE]);
-		raw = (raw & ~LUT_VOLT) | FIELD_PREP(LUT_VOLT, val);
-		writel_relaxed(raw, c->reg_bases[REG_FREQ_LUT_TABLE]);
-		freq_qos_remove_request(&qos_req);
-	}
-
-	/* Commit as the live override for subsequent frequency applies. */
-	if (rep_cpu == cpu_ll_rep_cpu)
-		cpu_volt_live_ll_raw = val == orig_volt ? 0 : val;
-	else if (rep_cpu == cpu_b_rep_cpu)
-		cpu_volt_live_b_raw = val == orig_volt ? 0 : val;
-	else if (cpu_policy_count >= 3 && rep_cpu == cpu_prime_rep_cpu)
-		cpu_volt_live_p_raw = val == orig_volt ? 0 : val;
-
-	if (policy_idx >= 0) {
-		cpu_policy_applied_volt[policy_idx] = val;
-		cpu_policy_voltage_active[policy_idx] = val > orig_volt;
-	}
-	if (rep_cpu == cpu_ll_rep_cpu) {
-		g_ll_applied_volt = val;
-		g_ll_voltage_active = val > orig_volt;
-	}
-	if (rep_cpu == cpu_b_rep_cpu) {
-		g_b_applied_volt = val;
-		g_b_voltage_active = val > orig_volt;
-	}
-	*applied_out = val;
-	pr_info("oc_mt6789: cpu%u live LUT volt %u (stock %u) written%s\n",
-		rep_cpu, val, orig_volt,
-		val > orig_volt ? " (raised)" : " (stock)");
-	cpufreq_cpu_put(policy);
-	return 0;
-}
-
-#define QUIESCE_POLL_US     500U
-#define QUIESCE_TIMEOUT_US  50000U
-
-static int cpu_volt_live_apply_set(const char *val, const struct kernel_param *kp)
-{
-	unsigned int trigger, applied = 0, want;
-	unsigned int i;
-	int first_err = 0;
-	char res[sizeof(cpu_volt_live_result)] = "";
-	size_t off = 0;
-
-	if (kstrtouint(val, 10, &trigger))
-		return -EINVAL;
-	if (trigger != 1)
-		return 0;
-
-	if (!cpu_policy_discovery_ok || !cpu_policy_count || cpu_policy_overflow) {
-		snprintf(cpu_volt_live_result, sizeof(cpu_volt_live_result),
-			 "FAIL: CPU policy discovery invalid or exceeds limit");
-		return 0;
-	}
-	if (atomic_read(&oc_mt6789_suspended)) {
-		snprintf(cpu_volt_live_result, sizeof(cpu_volt_live_result),
-			 "FAIL: device suspending, refused");
-		return 0;
-	}
-
-	mutex_lock(&oc_lock);
-	off = 0;
-	for (i = 0; i < cpu_policy_count && off < sizeof(res) - 1; i++) {
-		unsigned int rep = cpu_policy_reps[i];
-		unsigned int *lp = cluster_live_volt_ptr(rep);
-		int r;
-
-		if (!lp)
-			continue;
-		want = *lp;
-		applied = 0;
-		r = cpu_live_volt_apply_one(rep, want, &applied);
-		if (r) {
-			if (!first_err)
-				first_err = r;
-			off += scnprintf(res + off, sizeof(res) - off,
-					 "cpu%u=ERR(%d) ", rep, r);
-		} else {
-			off += scnprintf(res + off, sizeof(res) - off,
-					 "cpu%u=%u ", rep, applied);
-		}
-	}
-	if (first_err == -EOVERFLOW)
-		snprintf(cpu_volt_live_result, sizeof(cpu_volt_live_result),
-			 "FAIL: voltage exceeds delta/abs limit (delta=%u abs=%u) %s",
-			 cpu_volt_max_delta_raw, cpu_volt_abs_max(), res);
-	else if (first_err == -ETIMEDOUT)
-		snprintf(cpu_volt_live_result, sizeof(cpu_volt_live_result),
-			 "FAIL: cluster would not leave idx0 within %ums %s",
-			 QUIESCE_TIMEOUT_US / 1000, res);
-	else if (first_err)
-		snprintf(cpu_volt_live_result, sizeof(cpu_volt_live_result),
-			 "FAIL: live voltage write failed %s", res);
-	else
-		snprintf(cpu_volt_live_result, sizeof(cpu_volt_live_result),
-			 "OK: live LUT voltage %s", res);
-	pr_info("oc_mt6789: cpu_volt_live_apply: %s\n", cpu_volt_live_result);
-	mutex_unlock(&oc_lock);
-	return 0;
-}
-static int cpu_volt_live_apply_get(char *buf, const struct kernel_param *kp)
-{
-	return scnprintf(buf, PAGE_SIZE, "0\n");
-}
-static const struct kernel_param_ops cpu_volt_live_apply_ops = {
-	.set = cpu_volt_live_apply_set,
-	.get = cpu_volt_live_apply_get,
-};
-static int cpu_volt_live_apply_dummy;
-module_param_cb(cpu_volt_live_apply, &cpu_volt_live_apply_ops,
-		&cpu_volt_live_apply_dummy, 0644);
-MODULE_PARM_DESC(cpu_volt_live_apply,
-	"Write 1 to write cpu_volt_live_*_raw into LUT row 0 now (one-shot, no guardian reassert)");
-
-static int cpu_volt_live_result_get(char *buf, const struct kernel_param *kp)
-{
-	return scnprintf(buf, PAGE_SIZE, "%s\n", cpu_volt_live_result);
-}
-static const struct kernel_param_ops cpu_volt_live_result_ops = {
-	.get = cpu_volt_live_result_get,
-};
-module_param_cb(cpu_volt_live_result, &cpu_volt_live_result_ops, NULL, 0444);
-MODULE_PARM_DESC(cpu_volt_live_result, "READ-ONLY: last live voltage apply result");
-
-/* Dump per-policy LUT row 0 voltage + current effective limits (read-only). */
-static int cpu_volt_status_get(char *buf, const struct kernel_param *kp)
-{
-	unsigned int i;
-	int off = 0;
-
-	off += scnprintf(buf + off, PAGE_SIZE - off,
-			 "limits: max_pct=%u max_khz=%u delta=%u abs=%u\n",
-			 cpu_oc_max_percent, cpu_oc_max_khz,
-			 cpu_volt_max_delta_raw, cpu_volt_abs_max());
-	for (i = 0; i < cpu_policy_count && off < PAGE_SIZE - 96; i++) {
-		struct cpufreq_policy *policy = cpufreq_cpu_get(cpu_policy_reps[i]);
-		unsigned int hw_volt = 0, hw_khz = 0;
-		u32 raw = 0;
-
-		if (policy && policy->driver_data) {
-			struct cpufreq_mtk_mirror *c = policy->driver_data;
-			raw = readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE]);
-			hw_volt = FIELD_GET(LUT_VOLT, raw);
-			hw_khz = FIELD_GET(LUT_FREQ, raw) * 1000;
-		}
-		if (policy)
-			cpufreq_cpu_put(policy);
-		off += scnprintf(buf + off, PAGE_SIZE - off,
-				 "policy%u rep_cpu=%u hw_khz=%u hw_volt=%u live=%u applied=%u active=%u%s\n",
-				 i, cpu_policy_reps[i], hw_khz, hw_volt,
-				 cpu_policy_reps[i] == cpu_ll_rep_cpu ? cpu_volt_live_ll_raw :
-				 cpu_policy_reps[i] == cpu_b_rep_cpu ? cpu_volt_live_b_raw :
-				 cpu_volt_live_p_raw,
-				 cpu_policy_applied_volt[i],
-				 cpu_policy_voltage_active[i] ? 1u : 0u,
-				 i == 0 ? " (little)" : (i == 1 ? " (big)" : ""));
-	}
-	return off;
-}
-static const struct kernel_param_ops cpu_volt_status_ops = {
-	.get = cpu_volt_status_get,
-};
-module_param_cb(cpu_volt_status, &cpu_volt_status_ops, NULL, 0444);
-MODULE_PARM_DESC(cpu_volt_status, "READ-ONLY: per-cluster LUT row 0 voltage state and effective OC limits");
-
-static unsigned int cpu_volt_hard_max(void)
-{
-	unsigned int hard = cpu_volt_hard_max_raw ? cpu_volt_hard_max_raw
-						  : CPU_VOLT_ABS_HARD_MAX;
-
-	if (hard > CPU_VOLT_ABS_HARD_MAX_LIMIT)
-		hard = CPU_VOLT_ABS_HARD_MAX_LIMIT;
-	return hard;
-}
-
 static unsigned int cpu_volt_abs_max(void)
 {
-	unsigned int hard = cpu_volt_hard_max();
-
-	return min_t(unsigned int,
-		     cpu_volt_abs_max_raw ? cpu_volt_abs_max_raw : CPU_VOLT_ABS_DEFAULT,
-		     hard);
+	return min_t(unsigned int, cpu_volt_abs_max_raw,
+		     CPU_VOLT_ABS_HARD_MAX);
 }
 
 /*
@@ -1262,6 +904,9 @@ static int mirror_count_opp(struct cpufreq_policy *policy)
 	}
 	return i;
 }
+
+#define QUIESCE_POLL_US     500U
+#define QUIESCE_TIMEOUT_US  50000U
 
 static int quiesce_off_idx0(struct cpufreq_policy *policy, struct cpufreq_mtk_mirror *c,
 			     struct freq_qos_request *qos_req)
@@ -1314,6 +959,42 @@ static int patch_em_table(unsigned int rep_cpu, unsigned int use_khz)
 	return ret;
 }
 
+/*
+ * Why this exists. cpufreq derives policy->min/max from its QoS requests every
+ * time anything refreshes the policy (a scaling_min/max_freq write from a
+ * kernel manager, thermal, a boost hint ...). This module raises the top table
+ * entry and cpuinfo.max_freq by hand, but a limit request that was left at the
+ * old top (stock 2.0/2.2 GHz) still caps the policy there, so the very next
+ * refresh drops the cluster to the next row (1.9 / 2.1 GHz) and the old code
+ * could only chase that by overwriting policy->max from a thread.
+ *
+ * Fix it at the source: if a request still sits exactly on the old top, move it
+ * to the new top. A request the user or thermal set to any other value is left
+ * alone, so locks and throttling keep working. Uses the policy's own request
+ * objects, so there is nothing to free later.
+ */
+static __nocfi void oc_qos_follow(struct freq_qos_request *req,
+				  unsigned int old_khz, unsigned int new_khz)
+{
+	if (!req || !sym_freq_qos_update_request || old_khz == new_khz)
+		return;
+	if (READ_ONCE(req->pnode.prio) != (int)old_khz)
+		return;
+	sym_freq_qos_update_request(req, new_khz);
+}
+
+static __nocfi void oc_update_limits(unsigned int cpu)
+{
+	if (sym_cpufreq_update_limits)
+		sym_cpufreq_update_limits(cpu);
+}
+
+/* True when the QoS helpers are usable, i.e. the guardian may stay passive. */
+static bool oc_qos_ready(void)
+{
+	return sym_freq_qos_update_request && !cpu_guard_force_max;
+}
+
 static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 			       unsigned int *orig_khz, unsigned int *orig_volt,
 			       bool *have_orig)
@@ -1321,7 +1002,8 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	struct cpufreq_policy *policy;
 	struct cpufreq_mtk_mirror *c;
 	struct freq_qos_request qos_req;
-	unsigned int use_khz, cap_khz, old_max, new_volt, override_volt;
+	unsigned int use_khz, cap_khz, old_max, old_cap, new_volt, override_volt;
+	bool max_at_top;
 	s64 dv = 0;
 	u32 raw;
 	int ret, policy_idx;
@@ -1347,9 +1029,9 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	if (target_khz == 0) {
 		use_khz = *orig_khz;
 	} else {
-		cap_khz = cluster_cap_khz(*orig_khz);
-		if (cap_khz > CPU_OC_HARD_MAX_KHZ)
-			cap_khz = CPU_OC_HARD_MAX_KHZ;
+		cap_khz = *orig_khz + (*orig_khz * MAX_OC_PERCENT_OVER_STOCK) / 100;
+		if (cap_khz > MAX_OC_ABSOLUTE_KHZ)
+			cap_khz = MAX_OC_ABSOLUTE_KHZ;
 		if (target_khz > cap_khz) {
 			cpufreq_cpu_put(policy);
 			return -ERANGE;
@@ -1358,10 +1040,15 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	}
 
 
-	/* Calculate voltage before any MMIO write; reject out-of-limit requests.
-	 * Live per-cluster values (cpu_volt_live_*_raw) take priority over the
-	 * static cpu_*_volt_raw overrides. */
-	override_volt = cluster_override_volt(rep_cpu);
+	/* Calculate voltage before any MMIO write; reject out-of-limit requests. */
+	if (rep_cpu == cpu_ll_rep_cpu)
+		override_volt = cpu_ll_volt_raw;
+	else if (rep_cpu == cpu_b_rep_cpu)
+		override_volt = cpu_b_volt_raw;
+	else if (cpu_policy_count >= 3 && rep_cpu == cpu_prime_rep_cpu)
+		override_volt = cpu_prime_volt_raw;
+	else
+		override_volt = 0; /* Other policies derive voltage from their own LUT slope. */
 	new_volt = *orig_volt;
 	if (use_khz > *orig_khz && (cpu_volt_follow || override_volt)) {
 		if (override_volt) {
@@ -1369,6 +1056,12 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 				   CPU_VOLT_STEP_RAW;
 			if (new_volt < *orig_volt)
 				new_volt = *orig_volt;
+		} else if (rep_cpu != cpu_ll_rep_cpu && cpu_volt_pin_nonlittle) {
+			/*
+			 * big/prime rail is owned by EEM/MCUPM; writing this field was
+			 * never seen to move it. Keep the captured stock voltage instead
+			 * of a per-device constant.
+			 */
 		} else if (mirror_count_opp(policy) >= 4) {
 			u32 r1 = readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE] + LUT_ROW_SIZE);
 			u32 r3 = readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE] + 3 * LUT_ROW_SIZE);
@@ -1405,6 +1098,9 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	}
 
 	old_max = policy->max;
+	old_cap = policy->cpuinfo.max_freq;
+	/* Taken before quiesce: the temporary cap below lowers policy->max. */
+	max_at_top = old_max >= old_cap;
 
 	ret = quiesce_off_idx0(policy, c, &qos_req);
 	if (ret) {
@@ -1451,10 +1147,19 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	down_write(&policy->rwsem);
 	policy->freq_table[0].frequency = use_khz;
 	policy->cpuinfo.max_freq = use_khz;
-	policy->max = use_khz;
+	/*
+	 * Only follow the new top when policy->max was at the old top (or would
+	 * now exceed the new one). A user/thermal limit below the top stays.
+	 */
+	if (max_at_top || policy->max > use_khz)
+		policy->max = use_khz;
 	if (policy->min > use_khz || policy->min == old_max)
 		policy->min = use_khz;
 	up_write(&policy->rwsem);
+
+	/* Make the QoS requests agree, before the refresh our own removal queues. */
+	oc_qos_follow(policy->max_freq_req, old_cap, use_khz);
+	oc_qos_follow(policy->min_freq_req, old_cap, use_khz);
 
 	freq_qos_remove_request(&qos_req);
 
@@ -1488,7 +1193,9 @@ static int cpu_precheck_target(unsigned int rep_cpu, unsigned int target_khz,
 	}
 	if (!stock)
 		return -ENODATA;
-	cap = cluster_cap_khz(stock);
+	cap = stock + (stock * MAX_OC_PERCENT_OVER_STOCK) / 100;
+	if (cap > MAX_OC_ABSOLUTE_KHZ)
+		cap = MAX_OC_ABSOLUTE_KHZ;
 	return target_khz > cap ? -ERANGE : 0;
 }
 
@@ -1817,6 +1524,7 @@ static void guardian_check_one(unsigned int rep_cpu, unsigned int target_khz,
 {
 	struct cpufreq_policy *policy;
 	unsigned int min_khz;
+	bool ceiling_fixed = false;
 
 	int policy_idx = cpu_policy_index(rep_cpu);
 	bool voltage_guard_active = false;
@@ -1849,13 +1557,25 @@ static void guardian_check_one(unsigned int rep_cpu, unsigned int target_khz,
 
 	/* Fast path: if nothing drifted, do not take the policy write lock. */
 	{
-		unsigned int want_max = (have_orig && target_khz) ? target_khz : policy->max;
+		/*
+		 * force == legacy behaviour: this thread also owns policy->max.
+		 * Otherwise cpufreq/QoS owns it and we only repair the OC ceiling.
+		 */
+		bool force = !oc_qos_ready();
+		unsigned int want_max = (force && have_orig && target_khz) ?
+					target_khz : policy->max;
 		bool need = voltage_guard_active;
 
-		if (have_orig && target_khz &&
-		    (policy->max != target_khz ||
-		     policy->cpuinfo.max_freq != target_khz))
-			need = true;
+		if (have_orig && target_khz) {
+			/* The OC ceiling itself drifted (policy rebuilt after the
+			 * whole cluster went offline, table restored by someone). */
+			if (policy->cpuinfo.max_freq != target_khz ||
+			    (policy->freq_table &&
+			     policy->freq_table[0].frequency != target_khz))
+				need = true;
+			if (force && policy->max != target_khz)
+				need = true;
+		}
 		if (requested_min) {
 			unsigned int m = requested_min;
 
@@ -1877,10 +1597,17 @@ static void guardian_check_one(unsigned int rep_cpu, unsigned int target_khz,
 	down_write(&policy->rwsem);
 
 	if (have_orig && target_khz) {
-		if (policy->max != target_khz)
-			policy->max = target_khz;
-		if (policy->cpuinfo.max_freq != target_khz)
+		if (policy->freq_table &&
+		    policy->freq_table[0].frequency != target_khz) {
+			policy->freq_table[0].frequency = target_khz;
+			ceiling_fixed = true;
+		}
+		if (policy->cpuinfo.max_freq != target_khz) {
 			policy->cpuinfo.max_freq = target_khz;
+			ceiling_fixed = true;
+		}
+		if (!oc_qos_ready() && policy->max != target_khz)
+			policy->max = target_khz;
 	}
 
 	if (requested_min) {
@@ -1897,6 +1624,11 @@ static void guardian_check_one(unsigned int rep_cpu, unsigned int target_khz,
 
 	guardian_reassert_voltage(policy, rep_cpu);
 	up_write(&policy->rwsem);
+
+	/* Let cpufreq recompute min/max from its QoS requests (no lock held). */
+	if (ceiling_fixed)
+		oc_update_limits(rep_cpu);
+
 	cpufreq_cpu_put(policy);
 }
 
@@ -2562,6 +2294,69 @@ static void oc_ski_exit(void)
 }
 
 /*
+ * READ-ONLY diagnostics for "the cluster sits one row below the OC clock".
+ * One line per policy:
+ *   policy_max/min  what cpufreq currently enforces
+ *   cpuinfo_max     ceiling cpufreq derived from the (patched) table
+ *   table0 / lut0   row 0 in the kernel table / in the vendor MMIO LUT (MHz*1000)
+ *   qos_max_req     value of the policy's own max request (S32_MAX = unset)
+ *   qos_max_agg     aggregated max over ALL requests (userspace, thermal, ...)
+ * If qos_max_agg is lower than the OC clock, something other than this module
+ * is capping the cluster and that cap is the reason it sits on row 1.
+ * If lut0 differs from table0, firmware rewrote the LUT behind the module.
+ */
+static __nocfi int cpu_limits_get(char *buf, const struct kernel_param *kp)
+{
+	unsigned int reps[MAX_CPU_POLICIES];
+	unsigned int i, n = 0;
+	int off = 0;
+
+	for (i = 0; i < cpu_policy_count && n < MAX_CPU_POLICIES; i++)
+		reps[n++] = cpu_policy_reps[i];
+	if (!n) {
+		if (cpu_ll_rep_cpu != UINT_MAX)
+			reps[n++] = cpu_ll_rep_cpu;
+		if (cpu_b_rep_cpu != UINT_MAX)
+			reps[n++] = cpu_b_rep_cpu;
+	}
+	if (!n)
+		return scnprintf(buf, PAGE_SIZE, "no cpufreq policy discovered\n");
+
+	for (i = 0; i < n && off < (int)PAGE_SIZE - 260; i++) {
+		struct cpufreq_policy *policy;
+		struct cpufreq_mtk_mirror *c;
+		u32 lut0 = 0;
+		int req_max = -1, req_min = -1;
+
+		policy = cpufreq_cpu_get(reps[i]);
+		if (!policy) {
+			off += scnprintf(buf + off, PAGE_SIZE - off, "cpu%u: offline\n", reps[i]);
+			continue;
+		}
+		c = policy->driver_data;
+		if (c && c->reg_bases[REG_FREQ_LUT_TABLE])
+			lut0 = FIELD_GET(LUT_FREQ, readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE])) * 1000U;
+		if (policy->max_freq_req)
+			req_max = READ_ONCE(policy->max_freq_req->pnode.prio);
+		if (policy->min_freq_req)
+			req_min = READ_ONCE(policy->min_freq_req->pnode.prio);
+		off += scnprintf(buf + off, PAGE_SIZE - off,
+			"cpu%u: policy_min=%u policy_max=%u cpuinfo_max=%u table0=%u lut0=%u qos_min_req=%d qos_max_req=%d qos_max_agg=%d\n",
+			reps[i], policy->min, policy->max, policy->cpuinfo.max_freq,
+			policy->freq_table ? policy->freq_table[0].frequency : 0,
+			lut0, req_min, req_max,
+			READ_ONCE(policy->constraints.max_freq.target_value));
+		cpufreq_cpu_put(policy);
+	}
+	off += scnprintf(buf + off, PAGE_SIZE - off, "qos_helpers=%d force_max=%u\n",
+			 !!sym_freq_qos_update_request, cpu_guard_force_max);
+	return off;
+}
+static const struct kernel_param_ops cpu_limits_ops = { .get = cpu_limits_get };
+module_param_cb(cpu_limits, &cpu_limits_ops, NULL, 0444);
+MODULE_PARM_DESC(cpu_limits, "READ-ONLY: per-policy min/max, QoS requests and LUT row 0 (why a cluster sits below the OC clock)");
+
+/*
  * Live state as the module itself sees it. apply_oc.sh uses this instead of
  * trusting a state file: "gpu_active" / "cpu_active" are what is really
  * patched right now, so a stale file can never make an Apply a no-op.
@@ -2577,8 +2372,9 @@ static int oc_status_get(char *buf, const struct kernel_param *kp)
 	      (g_b_have_orig && cpu_b_target_khz) ||
 	      (cpu_policy_count >= 3 && cpu_policy_have_orig[2] && cpu_prime_target_khz);
 	n = scnprintf(buf, PAGE_SIZE,
-		      "build=%s gpu_active=%d cpu_active=%d suspended=%d\n",
-		      OC_BUILD_ID, gpu, cpu, atomic_read(&oc_mt6789_suspended));
+		      "build=%s gpu_active=%d cpu_active=%d suspended=%d qos=%d\n",
+		      OC_BUILD_ID, gpu, cpu, atomic_read(&oc_mt6789_suspended),
+		      oc_qos_ready());
 	mutex_unlock(&oc_lock);
 	return n;
 }
@@ -2596,11 +2392,8 @@ static int __init oc_mt6789_init(void)
 		pr_warn("oc_mt6789: CPU policy auto-discovery failed; CPU OC apply will fail safely until policies are available\n");
 
 	pr_info("overclock_mt6789: init (GPU working_table patch + CPU cpufreq-hw LUT patch)\n");
-	pr_info("oc_mt6789: CPU safety cap = stock +%u%% (%s), %u KHz absolute ceiling (percent cap is %s; raise in small steps and stress-test between each)\n",
-		cpu_oc_max_percent,
-		cpu_oc_max_percent ? "enabled" : "DISABLED",
-		(cpu_oc_max_khz ? cpu_oc_max_khz : CPU_OC_HARD_MAX_KHZ) / 1000,
-		cpu_oc_max_percent ? "below the absolute ceiling" : "off");
+	pr_info("oc_mt6789: CPU safety cap = stock +%d%%, %uMHz absolute ceiling (whichever is lower); raise in small steps and stress-test between each\n",
+		MAX_OC_PERCENT_OVER_STOCK, MAX_OC_ABSOLUTE_KHZ / 1000);
 
 	ret = register_pm_notifier(&oc_mt6789_pm_nb);
 	if (ret)
@@ -2667,6 +2460,18 @@ static int __init oc_mt6789_init(void)
 			sym_cpufreq_stats_create_table = (fn_stats_create_t)addr;
 		else
 			pr_warn("oc_mt6789: cpufreq_stats_create_table not found — cpu_stats_refresh unavailable\n");
+
+		addr = sym_kallsyms_lookup_name("freq_qos_update_request");
+		if (addr)
+			sym_freq_qos_update_request = (fn_qos_update_t)addr;
+		else
+			pr_warn("oc_mt6789: freq_qos_update_request not found — falling back to guardian-forced policy->max\n");
+
+		addr = sym_kallsyms_lookup_name("cpufreq_update_limits");
+		if (addr)
+			sym_cpufreq_update_limits = (fn_update_limits_t)addr;
+		else
+			pr_warn("oc_mt6789: cpufreq_update_limits not found — limits refresh after drift repair is skipped\n");
 	} else {
 		pr_warn("oc_mt6789: kallsyms_lookup_name not found — GPU PCW change fails safe, and GED sync is unavailable\n");
 	}
@@ -2758,6 +2563,6 @@ module_init(oc_mt6789_init);
 module_exit(oc_mt6789_exit);
 
 MODULE_LICENSE("GPL v2");
-MODULE_AUTHOR("Anomali1304");
+MODULE_AUTHOR("Anomali1304, mylove90, f0xs1x-src");
 MODULE_DESCRIPTION("GPU (working_table) + CPU (cpufreq-hw LUT) OC for MT6789 Helio G99 — port for Linux 6.12 (UNTESTED)");
 MODULE_VERSION(OC_BUILD_ID);

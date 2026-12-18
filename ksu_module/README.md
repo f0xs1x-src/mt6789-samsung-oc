@@ -13,7 +13,6 @@ Usage, defaults and limits are in the top-level `README.md`.
 | `apply_oc.sh` | Applies the configured GPU/CPU profile |
 | `restore_oc.sh` | Puts GPU/CPU back to stock for this boot |
 | `gpu_auto_volt.sh` | Derives the GPU voltage for a clock |
-| `thermal_guard.sh` | SoC temperature / battery guard started by `service.sh` |
 | `verify.sh` | Status dump |
 | `uninstall.sh` | Run on removal: restores stock, tries to unload the `.ko`, deletes every file the module made |
 | `common.sh` | Shared helpers (loaded-build check, instance key, unload) |
@@ -84,23 +83,13 @@ Empty `EXPECTED_MODELS` restricts the module to the A07 4G again.
 3. Waits for Android to finish booting and for `gpufreqv2`.
 4. Counts the attempt in `boot_attempts`, then loads the module. After two
    failed attempts it stops trying.
-5. Starts `thermal_guard.sh` (SoC temperature / battery guard, thresholds in
-   `config.prop`), then runs `apply_oc.sh`, which only does something when
-   `AUTO_APPLY=1`.
+5. Runs `apply_oc.sh`, which only does something when `AUTO_APPLY=1`.
 
 `apply_oc.sh` moves the GPU and both CPU clusters in 100 MHz steps. On the CPU
 each step writes the clock and that step's derived little-cluster voltage in a
 single LUT update, then switches the voltage writer off again.
 `applied_state` remembers what was last applied, so repeated calls in one boot do
 not rewrite the LUT.
-
-`apply_oc.sh` (and `service.sh` on load) pushes the runtime CPU OC limits
-(`CPU_OC_MAX_PERCENT`, `CPU_OC_MAX_KHZ`) and per-cluster live voltages
-(`CPU_VOLT_LIVE_LITTLE_RAW`, `CPU_VOLT_LIVE_BIG_RAW`) into the module before
-applying. The WebUI's Live CPU voltage card writes those parameters and triggers
-`cpu_volt_live_apply=1` for an immediate one-shot LUT row 0 voltage write
-without a reboot; `cpu_volt_status` reports the effective limits and the live
-hardware voltage readback.
 
 ## Manual use
 
