@@ -12,7 +12,7 @@
   --radius-md: 16px;
   --radius-sm: 12px;
   --radius-pill: 999px;
-  --ease-m3: cubic-bezier(0.2, 0.9, 0.2, 1);
+  --ease-standard: cubic-bezier(0.2, 0.9, 0.2, 1);
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.32, 1.28, 0.38, 1);
   --topbar-h: calc(74px + env(safe-area-inset-top, 0px));
@@ -114,7 +114,7 @@ html, body {
   background: var(--bg);
   color: var(--tx);
   font: 15px/1.48 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
-  transition: background .2s var(--ease-m3), color .2s var(--ease-m3);
+  transition: background .2s var(--ease-standard), color .2s var(--ease-standard);
   overflow: hidden;
 }
 svg { display: block; fill: currentColor; flex: none; }
@@ -134,7 +134,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   width: 44px; height: 44px; border: 0; border-radius: 50%;
   background: var(--surf); color: var(--tx);
   display: grid; place-items: center; cursor: pointer;
-  box-shadow: var(--shadow); transition: transform .09s var(--ease-m3), background .14s;
+  box-shadow: var(--shadow); transition: transform .09s var(--ease-standard), background .14s;
 }
 .icon-btn:active { transform: scale(0.9); }
 .icon-btn.armed { background: var(--danger); color: var(--on-danger-cnt); }
@@ -254,7 +254,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   gap: 8px;
   font: 600 14px ui-monospace, "SF Mono", monospace;
   cursor: pointer;
-  transition: transform .09s var(--ease-m3), border-color .14s, background .12s;
+  transition: transform .09s var(--ease-standard), border-color .14s, background .12s;
 }
 .picker-btn:active { transform: scale(0.95); background: var(--surf-high); }
 .picker-btn svg { width: 18px; height: 18px; transition: transform .26s var(--ease-smooth); }
@@ -270,7 +270,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .btn {
   flex: 1; border: 0; border-radius: var(--radius-pill); padding: 13px 16px;
   font: 600 14.5px/1 inherit; cursor: pointer;
-  transition: transform .09s var(--ease-m3), filter .12s;
+  transition: transform .09s var(--ease-standard), filter .12s;
 }
 .btn:active { transform: scale(0.93); filter: brightness(0.95); }
 .btn.primary { background: var(--pri); color: var(--on-pri); }
@@ -288,7 +288,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .tg::after {
   content: ""; position: absolute; top: 4px; left: 4px;
   width: 18px; height: 18px; border-radius: 50%; background: var(--tx-sub);
-  transition: transform .16s var(--ease-m3), background .12s;
+  transition: transform .16s var(--ease-standard), background .12s;
 }
 .tg[aria-checked=true] { background: var(--pri); border-color: var(--pri); }
 .tg[aria-checked=true]::after { transform: translateX(22px); background: var(--on-pri); }
@@ -375,7 +375,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   display: flex; align-items: center; gap: 14px; width: 100%; border: 0;
   background: var(--surf-var); color: var(--tx); padding: 14px 16px;
   border-radius: var(--radius-lg); text-align: left; cursor: pointer;
-  transition: transform .09s var(--ease-m3), background .14s;
+  transition: transform .09s var(--ease-standard), background .14s;
 }
 .menu-item:active { transform: scale(0.96); }
 .menu-icon {
@@ -423,7 +423,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   display: flex; align-items: center; justify-content: center; gap: 7px;
   font: 600 13px/1 inherit; cursor: pointer;
   white-space: nowrap;
-  transition: color .24s var(--ease-smooth), transform .1s var(--ease-m3);
+  transition: color .24s var(--ease-smooth), transform .1s var(--ease-standard);
 }
 .nav-btn:active { transform: scale(0.94); }
 .nav-btn svg { width: 19px; height: 19px; transition: transform .28s var(--ease-spring); }
@@ -495,7 +495,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .sheet-opt {
   width: 100%; border: 1.5px solid transparent; background: var(--surf-var); color: var(--tx);
   border-radius: var(--radius-lg); padding: 14px 16px; display: flex; align-items: center; justify-content: space-between;
-  cursor: pointer; text-align: left; transition: transform .09s var(--ease-m3), background .14s, border-color .14s;
+  cursor: pointer; text-align: left; transition: transform .09s var(--ease-standard), background .14s, border-color .14s;
 }
 .sheet-opt:active { transform: scale(0.96); }
 .sheet-opt.selected.gpu-opt { background: var(--pri-cnt); color: var(--on-pri-cnt); border-color: var(--pri); }
@@ -690,7 +690,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
       </div>
 
       <div class="card">
-        <div class="chead"><h2>Accent Color (M3E)</h2></div>
+        <div class="chead"><h2>Accent Color</h2></div>
         <div class="hint" style="margin-bottom:10px">Choose an accent color for a fresh UI look.</div>
         <div class="swatches" id="accentGroup">
           <button type="button" class="swatch" data-accent="teal" style="background:#2A9D8F" aria-label="Teal">
@@ -895,9 +895,10 @@ $('#sheetBg').onclick = e => { if (e.target === $('#sheetBg')) closePickerSheet(
 
 let advScrollRaf = 0;
 let advAddedScroll = 0;
+let advClosedMaxScroll = 0;
 const panels = Array.from(document.querySelectorAll('.tab-panel'));
 
-function animatePanelScroll(panel, targetTop, duration = 680){
+function animatePanelScroll(panel, targetTop, duration = 720){
   cancelAnimationFrame(advScrollRaf);
   const startTop = panel.scrollTop;
   const delta = targetTop - startTop;
@@ -915,29 +916,40 @@ function animatePanelScroll(panel, targetTop, duration = 680){
 
 $('#advTrigger').onclick = () => {
   const card = $('#advCard');
-  const open = card.classList.toggle('open');
-  $('#advTrigger').setAttribute('aria-expanded', open ? 'true' : 'false');
+  const trigger = $('#advTrigger');
+  const inner = card.querySelector('.adv-inner');
   const panel = panels[1];
+  const nav = document.querySelector('.navbar');
+  const topbar = document.querySelector('.topbar');
+  const expanded = !card.classList.contains('open');
+  const bodyH = inner.offsetHeight;
 
-  if (open) {
-    requestAnimationFrame(() => {
-      const rect = card.getBoundingClientRect();
-      const safeBottom = window.innerHeight - 108;
-      const expectedBottom = rect.bottom + 150;
-      if (expectedBottom > safeBottom) {
-        const need = Math.ceil(expectedBottom - safeBottom);
-        const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
-        const nextTop = Math.min(maxScroll, panel.scrollTop + need);
-        advAddedScroll = nextTop - panel.scrollTop;
-        animatePanelScroll(panel, nextTop, 680);
-      } else {
-        advAddedScroll = 0;
-      }
-    });
-  } else if (advAddedScroll > 0) {
-    const backTop = Math.max(0, panel.scrollTop - advAddedScroll);
-    advAddedScroll = 0;
-    animatePanelScroll(panel, backTop, 520);
+  if (expanded) {
+    const cardRect = card.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const navRect = nav.getBoundingClientRect();
+    const topbarRect = topbar.getBoundingClientRect();
+    const topLimit = Math.max(panelRect.top, topbarRect.bottom) + 10;
+    const bottomLimit = navRect.top - 14;
+    const finalBottom = cardRect.bottom + bodyH;
+    let delta = Math.max(0, finalBottom - bottomLimit);
+    delta = Math.min(delta, Math.max(0, cardRect.top - topLimit));
+    advClosedMaxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    const maxScroll = Math.max(0, panel.scrollHeight + bodyH - panel.clientHeight);
+    const nextTop = Math.min(maxScroll, panel.scrollTop + delta);
+    advAddedScroll = Math.max(0, nextTop - panel.scrollTop);
+    card.classList.add('open');
+    trigger.setAttribute('aria-expanded', 'true');
+    animatePanelScroll(panel, nextTop, 720);
+  } else {
+    const currentTop = panel.scrollTop;
+    card.classList.remove('open');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (advAddedScroll > 0) {
+      const backTop = Math.min(advClosedMaxScroll, Math.max(0, currentTop - advAddedScroll));
+      advAddedScroll = 0;
+      animatePanelScroll(panel, backTop, 520);
+    }
   }
 };
 
@@ -1147,7 +1159,7 @@ $('#btnDocs').onclick=()=>openModal(
 );
 $('#btnAbout').onclick=()=>openModal(
   'About OC MT6789',
-  `Module: oc_mt6789_g99 (${$('#infoVer').textContent}). M3E WebUI interface for GPU/CPU clock & voltage control on MediaTek MT6789 via KernelSU Manager.`
+  `Module: oc_mt6789_g99 (${$('#infoVer').textContent}). WebUI for GPU/CPU clock & voltage control on MediaTek MT6789 via KernelSU Manager.`
 );
 $('#btnCoffee').onclick=()=>openModal(
   'Buy Me a Coffee',
