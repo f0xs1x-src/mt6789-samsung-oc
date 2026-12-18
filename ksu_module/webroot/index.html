@@ -1,12 +1,11 @@
 <!doctype html>
-<html lang="id" data-theme="system" data-accent="teal">
+<html lang="en" data-theme="system" data-accent="teal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>OC MT6789</title>
 <style>
-/* ===== M3E Dynamic Color Tokens ===== */
 :root {
   --radius-xl: 28px;
   --radius-lg: 22px;
@@ -121,7 +120,6 @@ html, body {
 svg { display: block; fill: currentColor; flex: none; }
 button, input, select { font-family: inherit; touch-action: manipulation; }
 
-/* ===== Top App Bar (Blur Transparan) ===== */
 .topbar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 25;
   display: flex; align-items: center; justify-content: space-between;
@@ -141,7 +139,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .icon-btn:active { transform: scale(0.9); }
 .icon-btn.armed { background: var(--danger); color: var(--on-danger-cnt); }
 
-/* ===== Real-Time Finger-Tracked Pager (Per-Tab Scroll) ===== */
 .pager-viewport {
   width: 100%;
   max-width: 560px;
@@ -298,7 +295,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .card.cpu .tg[aria-checked=true] { background: var(--cpu); border-color: var(--cpu); }
 .danger-sw .tg[aria-checked=true] { background: var(--danger); border-color: var(--danger); }
 
-/* ===== Smoother Animated Accordion ===== */
 .adv-card {
   background: var(--surf);
   border-radius: var(--radius-xl);
@@ -350,7 +346,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   margin: 0 0 14px; font-size: 12.8px; line-height: 1.5;
 }
 
-/* ===== Settings Tab ===== */
 .seg-group {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
   background: var(--surf-var); padding: 5px; border-radius: var(--radius-pill);
@@ -393,7 +388,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .menu-text b { display: block; font-size: 14.5px; }
 .menu-text span { display: block; font-size: 12px; color: var(--tx-sub); margin-top: 1px; }
 
-/* ===== FluidOne / M3E Sliding Pill Bottom Navigation Bar ===== */
 .navbar {
   position: fixed; left: 50%;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
@@ -443,7 +437,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .nav-btn.active svg { transform: scale(1.04); }
 .nav-btn.active .nav-label { max-width: 86px; opacity: 1; }
 
-/* ===== Deterministic Blur Toast (WAAPI-driven) ===== */
 #toast {
   position: fixed;
   left: 50%;
@@ -481,7 +474,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 #toast.ok .t-ico { background: var(--ok-cnt); color: var(--ok); }
 #toast.warn .t-ico { background: var(--danger-cnt); color: var(--danger); }
 
-/* ===== M3E Bottom Sheet Picker (GPU & CPU) ===== */
 .sheet-bg {
   position: fixed; inset: 0; z-index: 55;
   background: rgba(0,0,0,0.48); backdrop-filter: blur(4px);
@@ -518,7 +510,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 .sheet-opt.selected.gpu-opt .sheet-check { opacity: 1; background: var(--pri); color: var(--on-pri); }
 .sheet-opt.selected.cpu-opt .sheet-check { opacity: 1; background: var(--cpu); color: var(--on-pri); }
 
-/* ===== Simple Info Modal ===== */
 .modal-bg {
   position: fixed; inset: 0; z-index: 50;
   background: rgba(0,0,0,0.45); backdrop-filter: blur(4px);
@@ -554,17 +545,16 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
 
 <div class="pager-viewport" id="pagerViewport">
   <main class="pager-track" id="pagerTrack">
-    <!-- TAB 1: STATUS -->
     <section id="tab-status" class="tab-panel">
       <div class="card hero">
         <div class="hero-top">
           <span class="hero-badge" id="heroEnv">CHECKING</span>
           <span class="hero-badge" id="heroVer">v-</span>
         </div>
-        <h2 id="heroState">Memuat status module…</h2>
-        <p id="heroSub">Membaca parameter sysfs dan konfigurasi OC MT6789.</p>
+        <h2 id="heroState">Loading module status…</h2>
+        <p id="heroSub">Reading sysfs parameters and OC MT6789 configuration.</p>
         <div class="reboot-banner" id="rebootBanner">
-          Reboot diperlukan untuk menjalankan build kernel module terbaru.
+          Reboot required to run the latest kernel module build.
         </div>
       </div>
 
@@ -582,18 +572,17 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
       </div>
 
       <div class="card">
-        <div class="chead"><h2>Informasi Module</h2></div>
-        <div class="info-row"><span class="k">Nama Module</span><span class="v">oc_mt6789_g99</span></div>
-        <div class="info-row"><span class="k">Versi</span><span class="v" id="infoVer">-</span></div>
+        <div class="chead"><h2>Module Information</h2></div>
+        <div class="info-row"><span class="k">Module Name</span><span class="v">oc_mt6789_g99</span></div>
+        <div class="info-row"><span class="k">Version</span><span class="v" id="infoVer">-</span></div>
         <div class="info-row"><span class="k">SoC Target</span><span class="v">MediaTek MT6789 (Helio G99)</span></div>
-        <div class="info-row"><span class="k">Akses Root</span><span class="v" id="infoRoot">-</span></div>
+        <div class="info-row"><span class="k">Root Access</span><span class="v" id="infoRoot">-</span></div>
         <div class="info-row"><span class="k">Boot Auto GPU / CPU</span><span class="v" id="infoBoot">-</span></div>
       </div>
 
       <button class="btn ghost" id="refreshBtn" style="width:100%">Refresh Status</button>
     </section>
 
-    <!-- TAB 2: OVERCLOCK -->
     <section id="tab-oc" class="tab-panel">
       <div class="card gpu">
         <div class="chead">
@@ -690,20 +679,19 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
       </div>
     </section>
 
-    <!-- TAB 3: SETTINGS -->
     <section id="tab-settings" class="tab-panel">
       <div class="card">
-        <div class="chead"><h2>Tema Tampilan</h2></div>
+        <div class="chead"><h2>Appearance Theme</h2></div>
         <div class="seg-group" id="themeGroup">
-          <button type="button" class="seg-btn" data-theme="light">Terang</button>
-          <button type="button" class="seg-btn" data-theme="dark">Gelap</button>
+          <button type="button" class="seg-btn" data-theme="light">Light</button>
+          <button type="button" class="seg-btn" data-theme="dark">Dark</button>
           <button type="button" class="seg-btn" data-theme="system">System</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="chead"><h2>Kesan Warna (M3E)</h2></div>
-        <div class="hint" style="margin-bottom:10px">Pilih warna aksen untuk nuansa UI yang tidak monoton.</div>
+        <div class="chead"><h2>Accent Color (M3E)</h2></div>
+        <div class="hint" style="margin-bottom:10px">Choose an accent color for a fresh UI look.</div>
         <div class="swatches" id="accentGroup">
           <button type="button" class="swatch" data-accent="teal" style="background:#2A9D8F" aria-label="Teal">
             <svg viewBox="0 0 24 24"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.4-1.4z"/></svg>
@@ -724,15 +712,15 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
       </div>
 
       <div class="card">
-        <div class="chead"><h2>Lainnya</h2></div>
+        <div class="chead"><h2>More</h2></div>
         <div class="menu-list">
           <button type="button" class="menu-item" id="btnDocs">
             <div class="menu-icon">
               <svg width="20" height="20" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
             </div>
             <div class="menu-text">
-              <b>Dokumentasi</b>
-              <span>Panduan penggunaan & batas aman OC</span>
+              <b>Documentation</b>
+              <span>Usage guide & OC safety limits</span>
             </div>
           </button>
 
@@ -742,7 +730,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
             </div>
             <div class="menu-text">
               <b>About</b>
-              <span>Informasi module OC MT6789</span>
+              <span>About the OC MT6789 module</span>
             </div>
           </button>
 
@@ -752,7 +740,7 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
             </div>
             <div class="menu-text">
               <b>Buy Me a Coffee</b>
-              <span>Dukung pengembangan module ini</span>
+              <span>Support development of this module</span>
             </div>
           </button>
         </div>
@@ -761,7 +749,6 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   </main>
 </div>
 
-<!-- FluidOne / M3E Sliding Pill Bottom Navigation Bar -->
 <nav class="navbar" aria-label="Navigation">
   <span class="nav-thumb" id="navThumb" aria-hidden="true"></span>
   <button type="button" class="nav-btn active" data-tab="tab-status" data-idx="0">
@@ -774,31 +761,28 @@ button, input, select { font-family: inherit; touch-action: manipulation; }
   </button>
   <button type="button" class="nav-btn" data-tab="tab-settings" data-idx="2">
     <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 14 2h-4a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h4c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
-    <span class="nav-label">Setelan</span>
+    <span class="nav-label">Settings</span>
   </button>
 </nav>
 
-<!-- Refined M3E Toast -->
 <div id="toast" role="status" aria-live="polite">
   <span class="t-ico" id="toastIco"></span>
   <span id="toastMsg"></span>
 </div>
 
-<!-- M3E Bottom Sheet Picker for GPU & CPU -->
 <div class="sheet-bg" id="sheetBg">
   <div class="sheet">
     <div class="sheet-handle"></div>
-    <h3 class="sheet-title" id="sheetTitle"><span class="dot"></span><span>Pilih Frekuensi</span></h3>
+    <h3 class="sheet-title" id="sheetTitle"><span class="dot"></span><span>Select Frequency</span></h3>
     <div class="sheet-list" id="sheetList"></div>
   </div>
 </div>
 
-<!-- Info Modal -->
 <div class="modal-bg" id="modalBg">
   <div class="modal">
     <h3 id="modalTitle">Title</h3>
     <p id="modalBody">Body</p>
-    <button type="button" class="btn primary" id="modalClose">Tutup</button>
+    <button type="button" class="btn primary" id="modalClose">Close</button>
   </div>
 </div>
 
@@ -810,7 +794,6 @@ const TAB_ORDER=['tab-status','tab-oc','tab-settings'];
 let n=0,cfg={};
 const $=s=>document.querySelector(s);
 
-/* ===== Bottom Sheet Picker Options ===== */
 const SHEET_OPTS = {
   gpu: [
     { val: 1100000, label: '1.1 GHz' },
@@ -887,9 +870,9 @@ function openPickerSheet(kind){
       if (isGpu) {
         $('#gk').value = opt.val;
         await refreshGpuVolt();
-        toast(`Preset GPU ${opt.label} dipilih`, 'ok');
+        toast(`GPU preset ${opt.label} selected`, 'ok');
       } else {
-        toast(`${kind === 'little' ? 'Little' : 'Big'} diset ke ${opt.label}`, 'ok');
+        toast(`${kind === 'little' ? 'Little' : 'Big'} set to ${opt.label}`, 'ok');
       }
     };
     listEl.appendChild(el);
@@ -910,7 +893,6 @@ $('#btnPickLittle').onclick = () => openPickerSheet('little');
 $('#btnPickBig').onclick = () => openPickerSheet('big');
 $('#sheetBg').onclick = e => { if (e.target === $('#sheetBg')) closePickerSheet(); };
 
-/* ===== Synced Accordion Scroll (no collision before moving) ===== */
 let advScrollRaf = 0;
 let advAddedScroll = 0;
 const panels = Array.from(document.querySelectorAll('.tab-panel'));
@@ -959,7 +941,6 @@ $('#advTrigger').onclick = () => {
   }
 };
 
-/* ===== Deterministic Blur Toast (WAAPI-driven) ===== */
 const TOAST_ICONS = {
   info: '<svg width="15" height="15" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>',
   ok:   '<svg width="15" height="15" viewBox="0 0 24 24"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.4-1.4z"/></svg>',
@@ -1013,7 +994,6 @@ function toast(msg, type = 'info'){
   }, 2100);
 }
 
-/* ===== Real-Time Finger-Tracked Pager + Sliding Pill ===== */
 const track = $('#pagerTrack');
 const viewport = $('#pagerViewport');
 let currentIdx = 0;
@@ -1135,7 +1115,6 @@ document.querySelectorAll('.nav-btn').forEach((btn, i)=>{
   track.addEventListener('touchcancel', finishDrag, {passive:true});
 })();
 
-/* ===== Theme & Accent ===== */
 function applyTheme(t){
   document.documentElement.dataset.theme=t;
   localStorage.setItem('oc_theme',t);
@@ -1151,8 +1130,8 @@ function applyAccent(a){
 applyTheme(localStorage.getItem('oc_theme')||'system');
 applyAccent(localStorage.getItem('oc_accent')||'teal');
 
-document.querySelectorAll('#themeGroup .seg-btn').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.theme);toast('Tema diubah ke '+b.textContent,'ok')});
-document.querySelectorAll('#accentGroup .swatch').forEach(b=>b.onclick=()=>{applyAccent(b.dataset.accent);toast('Warna aksen diterapkan','ok')});
+document.querySelectorAll('#themeGroup .seg-btn').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.theme);toast('Theme changed to '+b.textContent,'ok')});
+document.querySelectorAll('#accentGroup .swatch').forEach(b=>b.onclick=()=>{applyAccent(b.dataset.accent);toast('Accent color applied','ok')});
 
 function openModal(title,body){
   $('#modalTitle').textContent=title;
@@ -1163,19 +1142,18 @@ $('#modalClose').onclick=()=>$('#modalBg').classList.remove('open');
 $('#modalBg').onclick=e=>{if(e.target===$('#modalBg'))$('#modalBg').classList.remove('open')};
 
 $('#btnDocs').onclick=()=>openModal(
-  'Dokumentasi OC MT6789',
-  'Gunakan Auto Voltage pada GPU agar voltase disesuaikan otomatis dengan AVS trim chip. Untuk CPU, disarankan memakai One-shot auto voltage dan hindari Persistent reassert karena berisiko merusak tabel frekuensi.'
+  'OC MT6789 Documentation',
+  'Use Auto Voltage on the GPU so voltage is adjusted automatically based on the chip AVS trim. For the CPU, using One-shot auto voltage is recommended, and avoid Persistent reassert because it can corrupt the frequency table.'
 );
 $('#btnAbout').onclick=()=>openModal(
   'About OC MT6789',
-  `Module: oc_mt6789_g99 (${$('#infoVer').textContent}). Antarmuka WebUI M3E untuk kontrol clock & voltage GPU/CPU MediaTek MT6789 melalui KernelSU Manager.`
+  `Module: oc_mt6789_g99 (${$('#infoVer').textContent}). M3E WebUI interface for GPU/CPU clock & voltage control on MediaTek MT6789 via KernelSU Manager.`
 );
 $('#btnCoffee').onclick=()=>openModal(
   'Buy Me a Coffee',
-  'Terima kasih telah menggunakan OC MT6789! Anda dapat menambahkan tautan Saweria / BuyMeACoffee Anda langsung pada fungsi #btnCoffee di dalam index.html.'
+  'Thank you for using OC MT6789! You can add your Saweria / BuyMeACoffee link directly to the #btnCoffee function in index.html.'
 );
 
-/* ===== Original KernelSU Shell & OC Logic ===== */
 function sh(cmd){
   return new Promise(res=>{
     if(!(window.ksu&&ksu.exec))return res({e:-1,o:''});
@@ -1252,10 +1230,10 @@ async function load(){
   $('#devline').textContent = loaded ? 'MT6789 · module loaded' : 'MT6789 · module not loaded';
   $('#heroEnv').textContent = 'ROOT OK';
   $('#heroVer').textContent = 'v'+ver;
-  $('#heroState').textContent = loaded ? 'Module Aktif' : 'Module Tidak Aktif';
+  $('#heroState').textContent = loaded ? 'Module Active' : 'Module Inactive';
   $('#heroSub').textContent = loaded
-    ? 'Kernel module overclock_mt6789 siap dikonfigurasi.'
-    : 'Pastikan kernel module sudah terpasang dengan benar.';
+    ? 'Kernel module overclock_mt6789 is ready to configure.'
+    : 'Make sure the kernel module is installed correctly.';
   $('#rebootBanner').classList.toggle('show', Boolean(rb.o.trim()));
 
   $('#infoVer').textContent = 'v'+ver;
@@ -1304,25 +1282,25 @@ function setConf(pairs){
   ).join('; ')
 }
 
-$('#refreshBtn').onclick=async()=>{toast('Memperbarui status…','info');await load();toast('Status diperbarui','ok')};
+$('#refreshBtn').onclick=async()=>{toast('Refreshing status…','info');await load();toast('Status refreshed','ok')};
 $('#autoGpu').onclick=async()=>{
   const on=$('#autoGpu').getAttribute('aria-checked')!=='true';
   setTg($('#autoGpu'),on);
   $('#infoBoot').textContent=`${on?'ON':'OFF'} / ${$('#autoCpu').getAttribute('aria-checked')==='true'?'ON':'OFF'}`;
-  toast(on?'GPU auto boot aktif':'GPU auto boot nonaktif','info');
+  toast(on?'GPU auto boot enabled':'GPU auto boot disabled','info');
   await sh(setConf({AUTO_GPU:on?1:0}));
 };
 $('#autoCpu').onclick=async()=>{
   const on=$('#autoCpu').getAttribute('aria-checked')!=='true';
   setTg($('#autoCpu'),on);
   $('#infoBoot').textContent=`${$('#autoGpu').getAttribute('aria-checked')==='true'?'ON':'OFF'} / ${on?'ON':'OFF'}`;
-  toast(on?'CPU auto boot aktif':'CPU auto boot nonaktif','info');
+  toast(on?'CPU auto boot enabled':'CPU auto boot disabled','info');
   await sh(setConf({AUTO_CPU:on?1:0}));
 };
 $('#gpuAutoV').onclick=async()=>{
   const on=$('#gpuAutoV').getAttribute('aria-checked')!=='true';
   setTg($('#gpuAutoV'),on);$('#gv').readOnly=on;
-  toast(on?'GPU auto voltage aktif':'GPU manual voltage','info');
+  toast(on?'GPU auto voltage enabled':'GPU manual voltage','info');
   await sh(setConf({GPU_VOLT_AUTO:on?1:0}));
   await refreshGpuVolt();
 };
@@ -1330,7 +1308,7 @@ $('#voltAuto').onclick=async()=>{
   const on=$('#voltAuto').getAttribute('aria-checked')!=='true';
   setTg($('#voltAuto'),on);
   if(on) setTg($('#voltEnable'),false);
-  toast(on?'One-shot CPU voltage aktif':'One-shot CPU voltage nonaktif', on?'ok':'info');
+  toast(on?'One-shot CPU voltage enabled':'One-shot CPU voltage disabled', on?'ok':'info');
   if(on){
     await sh(setConf({CPU_VOLT_AUTO:1,CPU_VOLT_WRITE_ENABLE:0}));
     await sh(`echo 0 > ${P}/cpu_volt_write_enable`);
@@ -1343,7 +1321,7 @@ $('#voltEnable').onclick=async()=>{
   if(want && !confirm('Persistent reassert writes the CPU LUT voltage field ~20 times per second. In testing this corrupted the frequency table; only a full power-off/power-on cleared it. Enable anyway?')) return;
   setTg($('#voltEnable'),want);
   if(want) setTg($('#voltAuto'),false);
-  toast(want?'Persistent voltage write aktif':'Persistent voltage write nonaktif', want?'warn':'ok');
+  toast(want?'Persistent voltage write enabled':'Persistent voltage write disabled', want?'warn':'ok');
   if(want){
     await sh(setConf({CPU_VOLT_WRITE_ENABLE:1,CPU_VOLT_AUTO:0}));
   }else{
@@ -1362,18 +1340,18 @@ $('#gpuApply').onclick=async()=>{
   let volt=+$('#gv').value||0;
   if(auto){
     volt=await gpuAutoVolt(khz);
-    if(!volt)return toast('Auto voltage tidak tersedia','warn');
+    if(!volt)return toast('Auto voltage unavailable','warn');
     $('#gv').value=volt;
   }
-  if(!volt)return toast('Voltase GPU tidak valid','warn');
+  if(!volt)return toast('Invalid GPU voltage','warn');
   await sh(setConf({GPU_TARGET_KHZ:khz,GPU_VOLT_AUTO:auto?1:0,GPU_TARGET_VOLT:volt,GPU_TARGET_VSRAM:0}));
   const r=await sh(`sh ${DIR}/apply_oc.sh gpu 2>/dev/null; cat ${P}/gpu_oc_result`);
-  toast((r.o.trim().split('\n').pop())||'GPU OC diterapkan','ok');
+  toast((r.o.trim().split('\n').pop())||'GPU OC applied','ok');
   await load();
 };
 $('#gpuRestore').onclick=async()=>{
   const r=await sh(`sh ${DIR}/restore_oc.sh gpu 2>/dev/null; cat ${P}/gpu_oc_result`);
-  toast(r.o.trim()||'GPU dikembalikan ke stock','ok');
+  toast(r.o.trim()||'GPU restored to stock','ok');
   await load();
 };
 
@@ -1383,19 +1361,19 @@ $('#cpuApply').onclick=async()=>{
   const persist=!auto&&$('#voltEnable').getAttribute('aria-checked')==='true';
   await sh(setConf({CPU_LITTLE_TARGET_KHZ:ll,CPU_BIG_TARGET_KHZ:bb,CPU_VOLT_AUTO:auto?1:0,CPU_VOLT_WRITE_ENABLE:persist?1:0}));
   const r=await sh(`sh ${DIR}/apply_oc.sh cpu 2>/dev/null; cat ${P}/cpu_oc_result`);
-  toast((r.o.trim().split('\n').pop())||'CPU OC diterapkan','ok');
+  toast((r.o.trim().split('\n').pop())||'CPU OC applied','ok');
   await load();
 };
 $('#cpuRestore').onclick=async()=>{
   const r=await sh(`sh ${DIR}/restore_oc.sh cpu 2>/dev/null; cat ${P}/cpu_oc_result`);
-  toast(r.o.trim()||'CPU dikembalikan ke stock','ok');
+  toast(r.o.trim()||'CPU restored to stock','ok');
   await load();
 };
 
 let armed=0;
 $('#reboot').onclick=async e=>{
   const b=e.currentTarget;
-  if(!armed){armed=1;b.classList.add('armed');toast('Ketuk sekali lagi untuk reboot','warn');setTimeout(()=>{armed=0;b.classList.remove('armed')},3000);return}
+  if(!armed){armed=1;b.classList.add('armed');toast('Tap again to reboot','warn');setTimeout(()=>{armed=0;b.classList.remove('armed')},3000);return}
   await sh('reboot');
 };
 
