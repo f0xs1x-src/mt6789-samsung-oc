@@ -39,9 +39,6 @@ ccflags-y := \
 
 .PHONY: all clean install uninstall check-clang print-build-id
 
-print-build-id:
-	@echo $(OC_BUILD_ID)
-
 all:
 	@printf '#define OC_BUILD_ID "%s"\n' "$(OC_BUILD_ID)" > $(SRC_DIR)oc_build_id.h
 	@echo "  [overclock_mt6789] Build id: $(OC_BUILD_ID)"
@@ -66,8 +63,14 @@ all:
 		echo "  [overclock_mt6789] Stripped debug info:"; \
 		ls -lh overclock_mt6789.ko; \
 	else \
-		echo "WARNING: llvm-strip not found at $(CLANG_PATH) — shipping unstripped .ko."; \
+		echo "WARNING: llvm-strip not found at $(CLANG_PATH) - shipping unstripped .ko."; \
 	fi
+
+# Helper target only; keep it after 'all' so a bare `make` builds the module.
+# Do NOT set .DEFAULT_GOAL here: kbuild includes this Makefile in recursive
+# sub-makes, and overriding their default goal makes the build recurse forever.
+print-build-id:
+	@echo $(OC_BUILD_ID)
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) clean
