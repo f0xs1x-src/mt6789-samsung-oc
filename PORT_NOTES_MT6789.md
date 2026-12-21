@@ -36,15 +36,18 @@ tidak otomatis sama.
    `vermagic`-nya beda dengan `uname -r`. `system/bin/kopatch` menulis ulang string
    `vermagic=` di `.modinfo` memakai `uname -r` device (`--vermagic RELEASE`,
    atau `--no-vermagic`).
-3. **CRC dipanen dari device itu sendiri.** `kopatch` membaca `__versions` dari
-   `.ko` stock di `/vendor/lib/modules` dan `/vendor_dlkm/lib/modules`, jadi
-   angka CRC di build tidak ikut menentukan. Buktinya: `.ko` yang sekarang jalan
-   di A07 dibuild untuk kernel A155F (`vermagic=...abA155FXXUCFZJ4-4k`), dan CRC
-   `bus_find_device` di dalamnya `0x149a476f`, sedangkan nilai kernel A07 adalah
-   `2e26aecb` — tetap load karena ditimpa saat install/boot.
-4. **Gagal-tertutup.** `kopatch` dipanggil dengan `--strict`: kalau satu symbol
-   saja tidak ketemu, modul tidak dipasang. Jadi device yang tidak kompatibel
-   tidak akan dapat modul setengah-patch.
+3. **CRC dipanen dari device itu sendiri.** `kopatch` membaca CRC dari `.ko`
+   stock di `/vendor/lib/modules` dan `/vendor_dlkm/lib/modules`, lalu
+   menulisnya ke `__versions` dan extended version table. Nilai CRC hasil
+   build tidak menentukan untuk symbol yang tersedia di HP.
+4. **Non-critical yang tidak ada di stok dilewati.** Dengan `--prune-missing`,
+   symbol non-critical yang tidak ditemukan di `.ko` stock mana pun versinya
+   dinonaktifkan sehingga kernel resolve by name, bukan dipaksa memakai CRC
+   satu firmware untuk semua HP.
+5. **Gagal-tertutup untuk ABI struct.** `--strict` menolak kalau symbol di
+   `critical_syms.map` (termasuk `module_layout`) hilang atau CRC-nya beda
+   dengan CRC hasil compile. Build harus memakai `Module.symvers` dari source
+   tree yang sama dengan `.ko`.
 
 ## Yang tetap beda per device
 
@@ -56,12 +59,8 @@ tidak otomatis sama.
   signed vs tabel working chip itu, jadi hasilnya mengikuti silicon. Yang masih
   hardcode adalah `CPU_BIG_STOCK_VOLT_RAW=77500` dan `GPU_TARGET_VOLT` (fallback
   kalau anchor tidak ada) — keduanya angka A07.
-- **`extra_crcs.map`.** Isinya 7 override dengan nilai kernel A075F: 3 symbol
-  yang tidak ada di `.ko` vendor mana pun (`bus_find_device`,
-  `device_match_name`, `platform_bus_type`) dan 4 symbol kprobe. Override ini
-  berprioritas tertinggi. Kalau kernel device lain punya CRC berbeda untuk
-  symbol-symbol itu, `--strict` akan menolak load; solusinya hapus baris yang
-  tidak cocok atau sediakan map terpisah per model.
+- **`extra_crcs.map`.** Kosong untuk build bersama. Isinya hanya override
+  opsional khusus firmware; symbol critical tidak boleh di-override di sini.
 - **EM/power table dan thermal policy.** `patch_em_table()` hanya mengubah
   `frequency` state teratas, bukan `power`/`cost`, dan tabel itu tidak direstore
   saat unload. Perilaku throttling tiap device tetap ditentukan firmware.

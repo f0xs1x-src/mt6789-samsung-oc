@@ -137,17 +137,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/symvers
-          key: symvers-${{ env.GKI_MANIFEST_BRANCH }}-${{ env.KERNEL_SHA }}-${{ hashFiles('overclock_mt6789/config/*.config') }}-v1
+          key: symvers-${{ env.GKI_MANIFEST_BRANCH }}-${{ env.KERNEL_SHA }}-${{ hashFiles('overclock_mt6789/config/*.config') }}-v2
 
       - name: Configure kernel from the phone's config
         run: |
           cd ~/OSS/common
           cp "$GITHUB_WORKSPACE/overclock_mt6789/$KERNEL_CONFIG" .config
-          scripts/config --disable DEBUG_INFO_BTF --disable DEBUG_INFO_BTF_MODULES \
-            --disable RUST --disable TRIM_UNUSED_KSYMS --set-str UNUSED_KSYMS_WHITELIST "" \
+          scripts/config --disable RUST --disable TRIM_UNUSED_KSYMS --set-str UNUSED_KSYMS_WHITELIST "" \
             --disable MODULE_SIG --disable MODULE_SIG_FORCE --set-str LOCALVERSION "-4k"
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
-          for k in CONFIG_MODVERSIONS CONFIG_EXTENDED_MODVERSIONS CONFIG_CFI_CLANG CONFIG_GENDWARFKSYMS CONFIG_KPROBES CONFIG_PREEMPT CONFIG_MODULE_UNLOAD; do
+          for k in CONFIG_MODVERSIONS CONFIG_EXTENDED_MODVERSIONS CONFIG_DEBUG_INFO_BTF CONFIG_DEBUG_INFO_BTF_MODULES CONFIG_CFI_CLANG CONFIG_GENDWARFKSYMS CONFIG_KPROBES CONFIG_PREEMPT CONFIG_MODULE_UNLOAD; do
             grep -E "^$k=" .config || echo "::warning::$k not enabled after olddefconfig"
           done
 
