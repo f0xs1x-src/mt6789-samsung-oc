@@ -1,0 +1,14 @@
+# Symbols whose CRC encodes a struct layout that overclock_mt6789.ko
+# dereferences or embeds (cpufreq policy / QoS / energy model / kprobes).
+# kopatch compares the CRC compiled into the .ko with the one on the running
+# kernel; if any of these differ, the ABI moved and the install/load is refused.
+# Format: "<symbol> 0" (the value is ignored, only the name matters).
+cpufreq_cpu_get 0
+cpufreq_cpu_put 0
+freq_qos_add_request 0
+freq_qos_remove_request 0
+em_cpu_get 0
+register_kprobe 0
+unregister_kprobe 0
+register_kretprobe 0
+unregister_kretprobe 0

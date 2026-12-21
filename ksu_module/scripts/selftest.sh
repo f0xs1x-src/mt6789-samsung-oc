@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # On-device self-test. Run as root and send the log back:
 #
-#   su -c "sh /data/adb/modules/oc_mt6789_g99/selftest.sh"          # check
-#   su -c "sh /data/adb/modules/oc_mt6789_g99/selftest.sh apply"    # apply + test
-#   su -c "sh /data/adb/modules/oc_mt6789_g99/selftest.sh watch"    # record under load
+#   su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/selftest.sh"          # check
+#   su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/selftest.sh apply"    # apply + test
+#   su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/selftest.sh watch"    # record under load
 #
 # check  Read-only: files, config, module parameters, auto-voltage numbers,
 #        guardian wake-up rate, a short CPU timing test. Changes nothing
@@ -20,12 +20,14 @@
 # apply raises clocks. Test with AUTO_APPLY=0 so a hang is fixed by a reboot.
 # The log is written next to the script and copied to /sdcard/oc_selftest.log.
 
-case "$0" in */*) MODDIR=${0%/*} ;; *) MODDIR=. ;; esac
+case "$0" in */*) _here=${0%/*} ;; *) _here=. ;; esac
+MODDIR="$(cd "$_here/.." 2>/dev/null && pwd)"
 M=/sys/module/overclock_mt6789/parameters
-LOG="$MODDIR/selftest.log"
+mkdir -p "$MODDIR/state" 2>/dev/null
+LOG="$MODDIR/state/selftest.log"
 OUT=/sdcard/oc_selftest.log
 CFG="$MODDIR/config/config.prop"
-STATE="$MODDIR/applied_state"
+STATE="$MODDIR/state/applied_state"
 MODE="${1:-check}"
 KEEP=0
 for a in "$@"; do [ "$a" = keep ] && KEEP=1; done
@@ -33,7 +35,6 @@ for a in "$@"; do [ "$a" = keep ] && KEEP=1; done
 PASS=0; FAIL=0; WARN=0
 : > "$LOG" 2>/dev/null || LOG=/data/local/tmp/oc_selftest.log
 [ "$(id -u)" = 0 ] || { echo "run as root: su -c \"sh $0\""; exit 1; }
-
 say()  { echo "$*"; echo "$*" >> "$LOG"; }
 sec()  { say ""; say "=== $* ==="; }
 pass() { PASS=$((PASS + 1)); say "[PASS] $*"; }
@@ -46,7 +47,14 @@ now_cs() {
     i="${u%.*}"; f="${u#*.}"; f="${f%${f#??}}"; f="${f#0}"; [ -n "$f" ] || f=0
     echo $((i * 100 + f))
 }
+
 rd() { [ -r "$1" ] && cat "$1" 2>/dev/null; }
+rep_cpu() {
+    _v="$(rd "$M/$1")"
+    case "$_v" in ''|*[!0-9]*|4294967295) return 1 ;; esac
+    echo "$_v"
+}
+
 fault_count() {
     c="$(dmesg 2>/dev/null | grep -ci 'mali.*\(fault\|0x4002\)\|gpu.*reset')"
     case "$c" in ''|*[!0-9]*) c=0 ;; esac
@@ -102,12 +110,14 @@ header() {
 check_files() {
     sec "Files and config"
     for f in config/config.prop config/device_profile.prop config/extra_crcs.map \
-             apply_oc.sh restore_oc.sh gpu_auto_volt.sh verify.sh service.sh \
-             customize.sh webroot/index.html bin/kopatch; do
+             scripts/oc_lib.sh scripts/apply_oc.sh scripts/restore_oc.sh \
+             scripts/gpu_auto_volt.sh scripts/verify.sh scripts/selftest.sh \
+             service.sh customize.sh uninstall.sh webroot/index.html system/bin/kopatch; do
         [ -e "$MODDIR/$f" ] && pass "present: $f" || fail "missing: $f"
     done
     [ -e "$MODDIR/config.sh" ] && fail "old config.sh still present" || pass "no old config.sh"
-    for f in apply_oc restore_oc gpu_auto_volt verify service customize selftest; do
+    for f in scripts/oc_lib scripts/apply_oc scripts/restore_oc scripts/gpu_auto_volt \
+             scripts/verify scripts/selftest service customize uninstall; do
         sh -n "$MODDIR/$f.sh" 2>/dev/null && pass "syntax ok: $f.sh" || fail "syntax error: $f.sh"
     done
     say "-- config/config.prop (active keys)"
@@ -127,7 +137,7 @@ check_module() {
         pass "module loaded"
     else
         fail "module NOT loaded (rest of this section skipped)"
-        say "-- load.log tail"; tail -n 25 "$MODDIR/load.log" 2>/dev/null | while read -r l; do say "   $l"; done
+        say "-- load.log tail"; tail -n 25 "$MODDIR/state/load.log" 2>/dev/null | while read -r l; do say "   $l"; done
         return
     fi
     for p in gpu_opp_table gpu_signed_opp_table gpu_oc_result gpu_oc_apply \
@@ -158,16 +168,16 @@ check_module() {
 
 check_autovolt() {
     sec "GPU auto-voltage"
-    say "-- gpu_stock_anchor: $(cat "$MODDIR/gpu_stock_anchor" 2>/dev/null || echo missing)"
-    if [ -f "$MODDIR/gpu_stock_table" ]; then
+    say "-- gpu_stock_anchor: $(cat "$MODDIR/state/gpu_stock_anchor" 2>/dev/null || echo missing)"
+    if [ -f "$MODDIR/state/gpu_stock_table" ]; then
         say "-- gpu_stock_table (freq working_volt signed_volt)"
-        while read -r l; do say "   $l"; done < "$MODDIR/gpu_stock_table"
+        while read -r l; do say "   $l"; done < "$MODDIR/state/gpu_stock_table"
         pass "stock snapshot exists"
     else
         warn "no gpu_stock_table (snapshot is taken on the first apply while the GPU is still stock)"
     fi
     for k in 1100000 1200000 1300000 1400000 1500000 1600000 1700000; do
-        r="$(sh "$MODDIR/gpu_auto_volt.sh" $k explain 2>&1 | tr '\n' ' ')"
+        r="$(sh "$MODDIR/scripts/gpu_auto_volt.sh" $k explain 2>&1 | tr '\n' ' ')"
         say "   $k -> $r"
     done
     say "reference (single-anchor model, test unit): 1.1=80625 1.2=85625 1.3=90625 1.4=95625 1.5/1.6=100000, 1.7=refused"
@@ -185,7 +195,7 @@ check_guardian() {
     t1="$(now_cs)"
     case "$a$b" in ''|*[!0-9]*) warn "could not read context switches"; return ;; esac
     ms=$(( (t1 - t0) * 10 ))
-    rate10=$(( (b - a) * 10000 / ms ))   # wake-ups per second, x10
+    rate10=$(( (b - a) * 10000 / ms ))
     state=idle; oc_active && state=active
     say "state=$state wakeups=$((b - a)) in ${ms} ms -> $((rate10 / 10)).$((rate10 % 10))/s"
     if [ "$state" = idle ]; then
@@ -201,7 +211,8 @@ check_guardian() {
 
 check_drift() {
     sec "Drift recovery (does the guardian re-pin policy max?)"
-    p=/sys/devices/system/cpu/cpufreq/policy0
+    lc="$(rep_cpu cpu_little_rep_cpu)" || { warn "module has no CPU policy mapping; drift test skipped"; return; }
+    p=/sys/devices/system/cpu/cpufreq/policy$lc
     if ! oc_active; then info "CPU overclock not active, skipped"; return; fi
     orig="$(rd $p/scaling_max_freq)"
     case "$orig" in ''|*[!0-9]*) warn "cannot read scaling_max_freq"; return ;; esac
@@ -237,9 +248,10 @@ bench_run() {
 
 bench() {
     if ! command -v taskset >/dev/null 2>&1; then info "taskset missing, bench skipped"; return; fi
+    lc="$(rep_cpu cpu_little_rep_cpu)" && bc="$(rep_cpu cpu_big_rep_cpu)" || { warn "module has no CPU policy mapping; bench skipped"; return; }
     sleep 2
-    l="$(bench_run 1)"; b="$(bench_run 40)"
-    say "bench[$1]: little(cpu0)=${l} ms  big(cpu6)=${b} ms   (lower is faster; best of 3)"
+    l="$(bench_run "$(printf '%x' $((1 << lc)))")"; b="$(bench_run "$(printf '%x' $((1 << bc)))")"
+    say "bench[$1]: little(cpu${lc})=${l} ms  big(cpu${bc})=${b} ms   (lower is faster; best of 3)"
     echo "$l $b" > /data/local/tmp/.oc_bench_$1 2>/dev/null
 }
 
@@ -255,14 +267,15 @@ bench_compare() {
 }
 
 timeline() {
-    sec "Timeline ($1 s, load=$2)  t | cpu0 cur/max | cpu6 cur/max | gpu | soc temp | LUT row0"
+    tl="$(rep_cpu cpu_little_rep_cpu)" && tb="$(rep_cpu cpu_big_rep_cpu)" || { warn "module has no CPU policy mapping; timeline skipped"; return; }
+    sec "Timeline ($1 s, load=$2)  t | cpu${tl} cur/max | cpu${tb} cur/max | gpu | soc temp | LUT row0"
     pids=""
     if [ "$2" = 1 ]; then
         n=0; while [ $n -lt 8 ]; do ( while :; do :; done ) & pids="$pids $!"; n=$((n + 1)); done
     fi
     t=0
     while [ $t -lt "$1" ]; do
-        c0=/sys/devices/system/cpu/cpufreq/policy0; c6=/sys/devices/system/cpu/cpufreq/policy6
+        c0=/sys/devices/system/cpu/cpufreq/policy$tl; c6=/sys/devices/system/cpu/cpufreq/policy$tb
         lut="$(rd $M/cpu_lut_table | sed -n '1,3p' | tr '\n' '|' | cut -c1-70)"
         say "$t | $(rd $c0/scaling_cur_freq)/$(rd $c0/scaling_max_freq) | $(rd $c6/scaling_cur_freq)/$(rd $c6/scaling_max_freq) | $(gpu_cur_freq) | $(soc_temp) | $lut"
         sleep 1; t=$((t + 1))
@@ -277,7 +290,7 @@ kernel_log() {
     sec "Kernel log (matching lines, last 60)"
     dmesg 2>/dev/null | grep -iE 'oc_mt6789|overclock_mt6789|mali|gpufreq|cpufreq|eem|mcupm|kprobe|panic|BUG:|WARN|fault|reset' | tail -n 60 | while read -r l; do say "$l"; done
     say "-- load.log (last 40)"
-    tail -n 40 "$MODDIR/load.log" 2>/dev/null | while read -r l; do say "   $l"; done
+    tail -n 40 "$MODDIR/state/load.log" 2>/dev/null | while read -r l; do say "   $l"; done
     [ -r /sys/kernel/debug/kprobes/list ] && { say "-- kprobes"; head -20 /sys/kernel/debug/kprobes/list | while read -r l; do say "   $l"; done; }
     flush
 }
@@ -306,22 +319,22 @@ case "$MODE" in
     apply)
         sec "Apply test"
         say "profile: $(grep -E '^(GPU_TARGET_KHZ|CPU_LITTLE_TARGET_KHZ|CPU_BIG_TARGET_KHZ)=' "$CFG" | tr '\n' ' ')"
-        say "starting from stock"; sh "$MODDIR/restore_oc.sh" >/dev/null 2>&1; sleep 2
+        say "starting from stock"; sh "$MODDIR/scripts/restore_oc.sh" >/dev/null 2>&1; sleep 2
         say "gpu_oc_result after restore: $(rd $M/gpu_oc_result)"
         bench stock
         f0="$(fault_count)"
         say "applying GPU..."; flush
-        sh "$MODDIR/apply_oc.sh" gpu >/dev/null 2>&1; sleep 2
+        sh "$MODDIR/scripts/apply_oc.sh" gpu >/dev/null 2>&1; sleep 2
         say "gpu_oc_result: $(rd $M/gpu_oc_result)"
         case "$(rd $M/gpu_oc_result)" in OK:*) pass "GPU apply OK" ;; *) fail "GPU apply: $(rd $M/gpu_oc_result)" ;; esac
         say "applying CPU..."; flush
-        sh "$MODDIR/apply_oc.sh" cpu >/dev/null 2>&1; sleep 2
+        sh "$MODDIR/scripts/apply_oc.sh" cpu >/dev/null 2>&1; sleep 2
         say "cpu_oc_result: $(rd $M/cpu_oc_result)"
         case "$(rd $M/cpu_oc_result)" in OK:*) pass "CPU apply OK" ;; *) fail "CPU apply: $(rd $M/cpu_oc_result)" ;; esac
         f1="$(fault_count)"
         [ "$f1" -gt "$f0" ] && fail "new GPU fault lines after apply ($f0 -> $f1)" || pass "no new GPU fault lines ($f0 -> $f1)"
         say "applied_state: $(tr '\n' ' ' < "$STATE" 2>/dev/null)"
-        sh "$MODDIR/verify.sh" 2>&1 | while read -r l; do say "   $l"; done
+        sh "$MODDIR/scripts/verify.sh" 2>&1 | while read -r l; do say "   $l"; done
         flush
         bench oc
         check_guardian
@@ -330,7 +343,7 @@ case "$MODE" in
         bench_compare
         kernel_log
         if [ "$KEEP" = 1 ]; then info "keep: leaving the overclock applied"
-        else sh "$MODDIR/restore_oc.sh" >/dev/null 2>&1; info "restored stock clocks"; fi
+        else sh "$MODDIR/scripts/restore_oc.sh" >/dev/null 2>&1; info "restored stock clocks"; fi
         ;;
     watch)
         secs="${2:-60}"; case "$secs" in ''|*[!0-9]*) secs=60 ;; esac

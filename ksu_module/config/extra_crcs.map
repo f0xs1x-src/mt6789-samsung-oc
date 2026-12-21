@@ -1,24 +1,18 @@
-# Highest-priority CRC overrides.
+# CRC values for symbols that cannot be harvested from the device.
 # Format: one "<symbol> <crc-hex>" pair per line (read by kopatch --extra-crcs).
 #
 # Everything else is harvested on-device from /vendor/lib/modules and
-# /vendor_dlkm/lib/modules. Entries here win over harvested values.
+# /vendor_dlkm/lib/modules. Entries here win over harvested values, so keep
+# this list to symbols that are absent from every stock vendor .ko:
+#   bus_find_device, device_match_name, platform_bus_type
 #
-# Two groups:
-#   - bus_find_device, device_match_name, platform_bus_type: absent from every
-#     stock vendor .ko, so they cannot be harvested at all.
-#   - register_kprobe/register_kretprobe/unregister_kprobe/unregister_kretprobe:
-#     present in hperf.ko on the A07, pinned here so a device whose hperf.ko
-#     differs still gets the values this build was tested with.
+# The register_kprobe/register_kretprobe/unregister_* pins that used to be here
+# are gone on purpose: they forced the SM-A075F CRCs onto every device and so
+# hid a changed struct kprobe layout. They are harvested from the device now
+# (hperf.ko) and compared against config/critical_syms.map.
 #
-# These values match the SM-A075F kernel and were verified by loading the
-# patched .ko on the device (One UI 9, kernel 6.12). On another model, a
-# symbol whose CRC differs makes kopatch --strict refuse to load; drop that
-# line (or add a per-model map) if you are porting.
+# These values match the SM-A075F kernel (One UI 9, 6.12.69). They cannot be
+# verified on another model; see ALLOW_ABI_DIFF in device_profile.prop.
 bus_find_device 2e26aecb
 device_match_name 416ddd34
 platform_bus_type 17a5a85a
-register_kprobe cca4d86f
-register_kretprobe 2a38fe47
-unregister_kprobe 1d045bd3
-unregister_kretprobe 3d5e2716

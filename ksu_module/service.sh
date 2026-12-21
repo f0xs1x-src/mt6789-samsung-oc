@@ -4,80 +4,44 @@
 
 MODDIR=${0%/*}
 KO="$MODDIR/oc_mt6789.ko"
-KOPATCH="$MODDIR/bin/kopatch"
 CONFIG="$MODDIR/config/config.prop"
-LOG="$MODDIR/load.log"
-COUNT="$MODDIR/boot_attempts"
-FLASHED_FILE="$MODDIR/flashed_kernel"
 DEVICE_PROFILE="$MODDIR/config/device_profile.prop"
 EXTRA_CRCS="$MODDIR/config/extra_crcs.map"
-[ -f "$MODDIR/common.sh" ] && . "$MODDIR/common.sh"
-
-EXPECTED_MODELS="SM-A075* SM-A155* SM-A165* SM-A175* SM-A245*"
-EXPECTED_ONEUI_MAJOR="9"
-REQUIRE_ONEUI=1
-
-[ -f "$DEVICE_PROFILE" ] && . "$DEVICE_PROFILE"
-mkdir -p "$MODDIR" 2>/dev/null
+if [ ! -f "$MODDIR/scripts/oc_lib.sh" ]; then
+    mkdir -p "$MODDIR/state" 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S') scripts/oc_lib.sh missing; not loading" >> "$MODDIR/state/load.log" 2>/dev/null
+    exit 1
+fi
+. "$MODDIR/scripts/oc_lib.sh"
+oc_state_init
+KOPATCH="$OC_KOPATCH"
+LOG="$OC_STATE_DIR/load.log"
+COUNT="$OC_STATE_DIR/boot_attempts"
+FLASHED_FILE="$OC_STATE_DIR/flashed_kernel"
 
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null
 }
+oc_say() { log "$*"; }
 
-getprop_first() {
-    for _p in "$@"; do
-        _v="$(getprop "$_p" 2>/dev/null)"
-        if [ -n "$_v" ]; then
-            echo "$_v"
-            return 0
-        fi
-    done
-    return 1
-}
+oc_load_profile "$DEVICE_PROFILE" || exit 0
 
-check_target() {
-    MODEL="$(getprop_first ro.product.model ro.vendor.product.model ro.product.system.model)"
-    if [ -z "$MODEL" ]; then
-        log "device model property is empty"
-        return 1
-    fi
-    _model_ok=0
-    for _pat in $EXPECTED_MODELS $EXPECTED_MODEL; do
-        case "$MODEL" in
-            $_pat) _model_ok=1; break ;;
-        esac
-    done
-    if [ "$_model_ok" != "1" ]; then
-        log "unsupported device model: $MODEL"
-        return 1
-    fi
 
-    if [ "$REQUIRE_ONEUI" = "1" ]; then
-        ONEUI="$(getprop_first \
-            ro.build.version.oneui.release \
-            ro.build.version.oneui \
-            ro.system.build.version.oneui.release \
-            ro.system.build.version.oneui)"
-        if [ -z "$ONEUI" ]; then
-            log "One UI version property not found"
-            return 1
-        fi
-        case "$ONEUI" in
-            "$EXPECTED_ONEUI_MAJOR"*) ;;
-            *) log "unsupported One UI: $ONEUI (expected major $EXPECTED_ONEUI_MAJOR)"; return 1 ;;
-        esac
-    else
-        log "One UI version check disabled by config"
-    fi
-
-    return 0
-}
-
+PENDING="$OC_STATE_DIR/apply_pending"
+ABI_ARGS="--critical $MODDIR/config/critical_syms.map"
+[ "${ALLOW_ABI_DIFF:-0}" = "1" ] && ABI_ARGS="$ABI_ARGS --allow-abi-diff"
 apply_profile() {
-    if [ -f "$MODDIR/apply_oc.sh" ]; then
-        sh "$MODDIR/apply_oc.sh" >> "$LOG" 2>&1
+    if [ -f "$MODDIR/scripts/apply_oc.sh" ]; then
+        if grep -q '^AUTO_APPLY=1' "$CONFIG" 2>/dev/null; then
+            date '+%s' > "$PENDING" 2>/dev/null
+            sync
+            ( sleep 180; rm -f "$PENDING" ) >/dev/null 2>&1 &
+        fi
+        sh "$MODDIR/scripts/apply_oc.sh" >> "$LOG" 2>&1
+        log "apply_oc.sh exit status $?"
     fi
 }
+
 
 [ -f "$MODDIR/disable" ] && { log "disabled flag present"; exit 0; }
 if [ -f "$MODDIR/remove" ]; then
@@ -91,11 +55,16 @@ if [ ! -f "$KO" ]; then
     exit 0
 fi
 
-if ! check_target; then
+if ! oc_check_target; then
     exit 0
 fi
 
 CURRENT_KERNEL="$(uname -r)"
+if [ -f "$PENDING" ]; then
+    log "previous boot did not stay up 180 s after its automatic apply; AUTO_APPLY set to 0"
+    sed -i 's/^AUTO_APPLY=.*/AUTO_APPLY=0/' "$CONFIG" 2>/dev/null
+    rm -f "$PENDING"
+fi
 
 if [ "$(cat /proc/sys/kernel/modules_disabled 2>/dev/null)" != "0" ]; then
     log "modules_disabled is not 0"
@@ -109,15 +78,15 @@ if oc_is_loaded; then
         log "loaded build '${LOADED_BUILD:-?}' differs from installed '$DISK_BUILD'; trying to unload"
         if oc_try_unload; then
             log "old build unloaded; loading the installed one"
-            rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required"
+            rm -f "$OC_STATE_DIR/applied_state" "$OC_STATE_DIR/reboot_required"
         else
             log "old build cannot be unloaded; reboot needed to run '$DISK_BUILD'"
-            printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$DISK_BUILD" > "$MODDIR/reboot_required"
+            printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$DISK_BUILD" > "$OC_STATE_DIR/reboot_required"
             apply_profile
             exit 0
         fi
     else
-        rm -f "$MODDIR/reboot_required"
+        rm -f "$OC_STATE_DIR/reboot_required"
         log "already loaded (build ${LOADED_BUILD:-?})"
         apply_profile
         exit 0
@@ -136,6 +105,7 @@ repatch_module() {
         --module-dir /vendor/lib/modules \
         --module-dir /vendor_dlkm/lib/modules \
         --extra-crcs "$EXTRA_CRCS" \
+        $ABI_ARGS \
         --vermagic "$CURRENT_KERNEL" \
         --output "$KO.tmp" \
         --strict >> "$LOG" 2>&1
@@ -197,6 +167,7 @@ chmod 0644 "$KO" 2>/dev/null
 insmod "$KO"
 rc=$?
 loader="insmod"
+
 if [ "$rc" -ne 0 ] && [ -x /data/adb/ksu/bin/ksud ]; then
     log "insmod failed rc=$rc; trying ksud insmod"
     /data/adb/ksu/bin/ksud insmod "$KO"
@@ -204,9 +175,9 @@ if [ "$rc" -ne 0 ] && [ -x /data/adb/ksu/bin/ksud ]; then
     loader="ksud insmod"
 fi
 
-if [ "$rc" -eq 0 ] && grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null; then
+if [ "$rc" -eq 0 ] && oc_is_loaded; then
     log "loaded OK via $loader"
-    rm -f "$MODDIR/applied_state" "$MODDIR/reboot_required"
+    rm -f "$OC_STATE_DIR/applied_state" "$OC_STATE_DIR/reboot_required"
     apply_profile
     sleep 10
     echo 0 > "$COUNT"

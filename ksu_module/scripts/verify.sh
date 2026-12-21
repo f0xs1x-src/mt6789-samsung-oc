@@ -1,8 +1,9 @@
 #!/system/bin/sh
 # Quick status check. Run as root:
-#   su -c "sh /data/adb/modules/oc_mt6789_g99/verify.sh"
+#   su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/verify.sh"
 
 M=/sys/module/overclock_mt6789/parameters
+
 if grep -q '^overclock_mt6789 ' /proc/modules 2>/dev/null; then
     echo "module: loaded"
 else

@@ -10,14 +10,17 @@ Usage, defaults and limits are in the top-level `README.md`.
 |---|---|
 | `customize.sh` | Install-time device check and `.ko` patch |
 | `service.sh` | Boot-time loader (patch check, insmod, apply) |
-| `apply_oc.sh` | Applies the configured GPU/CPU profile |
-| `restore_oc.sh` | Puts GPU/CPU back to stock for this boot |
-| `gpu_auto_volt.sh` | Derives the GPU voltage for a clock |
-| `verify.sh` | Status dump |
+| `scripts/apply_oc.sh` | Applies the configured GPU/CPU profile |
+| `scripts/restore_oc.sh` | Puts GPU/CPU back to stock for this boot |
+| `scripts/gpu_auto_volt.sh` | Derives the GPU voltage for a clock |
+| `scripts/verify.sh` | Status dump |
+| `scripts/selftest.sh` | Read-only checks, or apply + time + record |
 | `uninstall.sh` | Run on removal: restores stock, tries to unload the `.ko`, deletes every file the module made |
-| `common.sh` | Shared helpers (loaded-build check, instance key, unload) |
+| `scripts/oc_lib.sh` | Shared helpers, sourced only: loaded-build check, instance key, unload, device gate, `state/` path |
+| `state/` | Everything created at runtime: `applied_state`, `boot_attempts`, `flashed_kernel`, `installed_build`, `reboot_required`, `load.log`, `selftest.log`, `gpu_stock_*` |
 | `build_id` | Build id of the bundled `.ko`, written by the build |
-| `bin/kopatch` | Patches symbol CRCs and `vermagic` in the `.ko` |
+| `system/bin/kopatch` | Patches symbol CRCs and `vermagic` in the `.ko`. Also callable as `kopatch` when your setup mounts module `system/` folders (official KernelSU 3.0+ needs a metamodule for that); the scripts never depend on the mount |
+| `bin/` | kopatch C sources and Makefile (build only, not shipped in the zip) |
 | `config/config.prop` | Clocks, voltage options, boot behaviour |
 | `config/device_profile.prop` | Allowed models and One UI major |
 | `config/extra_crcs.map` | CRC overrides for symbols the phone cannot provide |
@@ -29,7 +32,7 @@ Usage, defaults and limits are in the top-level `README.md`.
 
 1. Checks the model (`SM-A075*`, plus the A15/A16/A17/A24 4G globs in
    `EXPECTED_MODELS`) and One UI major (`9`).
-2. Runs `bin/kopatch` on the bundled `.ko`, with CRCs read from
+2. Runs `system/bin/kopatch` on the bundled `.ko`, with CRCs read from
    `/vendor/lib/modules` and `/vendor_dlkm/lib/modules`, and
    `config/extra_crcs.map` taking priority.
 3. Rewrites `vermagic` to the running `uname -r`.
@@ -74,6 +77,10 @@ REQUIRE_ONEUI=1
 
 Empty `EXPECTED_MODELS` restricts the module to the A07 4G again.
 
+These four values exist only in `device_profile.prop`; `customize.sh` and `service.sh`
+share one check (`oc_check_target` in `scripts/oc_lib.sh`) and keep no defaults of their own.
+If the profile file is missing or has no `EXPECTED_MODEL`, the device is rejected.
+
 ## Boot
 
 `service.sh` on every boot:
@@ -85,7 +92,8 @@ Empty `EXPECTED_MODELS` restricts the module to the A07 4G again.
    failed attempts it stops trying.
 5. Runs `apply_oc.sh`, which only does something when `AUTO_APPLY=1`.
 
-`apply_oc.sh` moves the GPU and both CPU clusters in 100 MHz steps. On the CPU
+`apply_oc.sh` ramps GPU transitions in 100 MHz intervals but preserves the
+exact final custom GPU target (entered in MHz in the WebUI, applied as kHz, up to 1650 MHz). CPU targets are rounded to 100 MHz steps. On the CPU
 each step writes the clock and that step's derived little-cluster voltage in a
 single LUT update, then switches the voltage writer off again.
 `applied_state` remembers what was last applied, so repeated calls in one boot do
@@ -96,9 +104,9 @@ not rewrite the LUT.
 The WebUI calls the same scripts as boot:
 
 ```sh
-su -c "sh /data/adb/modules/oc_mt6789_g99/apply_oc.sh gpu"
-su -c "sh /data/adb/modules/oc_mt6789_g99/apply_oc.sh cpu"
-su -c "sh /data/adb/modules/oc_mt6789_g99/restore_oc.sh [gpu|cpu]"
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/apply_oc.sh gpu"
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/apply_oc.sh cpu"
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/restore_oc.sh [gpu|cpu]"
 ```
 
 With no argument `apply_oc.sh` follows the boot rules (`AUTO_APPLY`, `AUTO_GPU`,
@@ -109,5 +117,5 @@ works with boot apply off.
 
 The module is force-loaded with rewritten symbol CRCs. A matching CRC does not
 prove that kernel struct layouts match, so a different kernel build can crash or
-misbehave. Keep a way to recover, and delete `boot_attempts` to retry after the
+misbehave. Keep a way to recover, and delete `state/boot_attempts` to retry after the
 bootloop guard has stopped.

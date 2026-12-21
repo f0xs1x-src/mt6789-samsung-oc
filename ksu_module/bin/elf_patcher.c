@@ -243,7 +243,7 @@ static bool patch_vermagic_buffer(uint8_t *buf, size_t file_size, const char *ne
     return true;
 }
 
-int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
+int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable *critical) {
     size_t file_size = 0;
     uint8_t *buf = read_entire_file(cfg->input, &file_size);
     if (!buf) {
@@ -253,8 +253,8 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
 
     int changed = 0;
     int missing = 0;
+    int abi_bad = 0;
 
-    /* 1. Patch __versions */
     ElfSectionView v_sec;
     if (find_elf_section(buf, file_size, "__versions", &v_sec) && v_sec.size >= 64) {
         size_t count = v_sec.size / 64;
@@ -270,6 +270,12 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
                 fprintf(stderr, "missing CRC: %s\n", name);
                 missing++;
             } else if (old_crc != new_crc) {
+                uint32_t dummy;
+                if (critical && crc_table_get(critical, name, &dummy)) {
+                    fprintf(stderr, "ABI MISMATCH: %s built against %08x, device has %08x\n",
+                            name, old_crc, new_crc);
+                    abi_bad++;
+                }
                 write_le64_from_u32(entry, new_crc);
                 changed++;
             }
@@ -299,6 +305,12 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
                     fprintf(stderr, "missing CRC: %s\n", sym);
                     missing++;
                 } else if (old_crc != new_crc) {
+                    uint32_t dummy;
+                    if (critical && crc_table_get(critical, sym, &dummy)) {
+                        fprintf(stderr, "ABI MISMATCH: %s built against %08x, device has %08x\n",
+                                sym, old_crc, new_crc);
+                        abi_bad++;
+                    }
                     write_le32(crc_ptr, new_crc);
                     changed++;
                 }
@@ -308,7 +320,14 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table) {
         }
     }
 
-    printf("patched %d CRC entries; missing %d\n", changed, missing);
+    printf("patched %d CRC entries; missing %d; abi-mismatch %d\n", changed, missing, abi_bad);
+    if (abi_bad > 0 && !cfg->allow_abi_diff) {
+        fprintf(stderr, "refusing: %d struct-sensitive symbol(s) changed CRC between the build kernel and this one.\n"
+                        "The module would run against a different kernel ABI. Rebuild it against this kernel,\n"
+                        "or set ALLOW_ABI_DIFF=1 in config/device_profile.prop if you accept that risk.\n", abi_bad);
+        free(buf);
+        return 5;
+    }
     if (missing > 0 && cfg->strict) {
         fprintf(stderr, "strict mode: refusing to accept missing CRCs\n");
         free(buf);

@@ -11,9 +11,10 @@
 #   base_1.1GHz = 90000 - margin
 #   V(target)   = base_1.1GHz + step per 100 MHz above 1.1 GHz
 #
-# The step is 5000 raw (50 mV) per 100 MHz, a little above the vendor table's
-# own slope (~44.6 mV), so extrapolation stays on the safe side. Results are
-# rounded up to the 625 raw PMIC step.
+# The slope is 5000 raw (50 mV) per 100 MHz, a little above the vendor table's
+# own slope (~44.6 mV). It is applied proportionally to the exact target kHz,
+# then rounded UP to the 625 raw PMIC step; custom frequencies are not snapped
+# to 100 MHz buckets.
 #
 # More chip data, when it can be read:
 #   * margin: measured on the top 3 stock OPPs against the signed table; the
@@ -25,21 +26,24 @@
 # Without the extra data it falls back to the two fixed anchors above.
 #
 # Above ~1.45 GHz the linear model passes the vendor driver's hard 100000 raw
-# (1.0 V) limit. Clocks up to 1600000 kHz run at that limit; they were stable
+# (1.0 V) limit. Clocks up to 1650000 kHz run at that limit; they were stable
 # on the test unit but depend on the chip tolerating 1.0 V. Anything beyond
 # that is refused.
 #
 # The stock anchor is captured once, while the working table is still stock,
-# and stored next to this script (gpu_stock_anchor, gpu_stock_table). If no
+# and stored in state/ (gpu_stock_anchor, gpu_stock_table). If no
 # anchor exists the helper refuses to guess and the caller falls back to the
 # voltage set in config.prop.
 #
 # Usage: gpu_auto_volt.sh <target_khz> [explain]
 # Prints the raw voltage on success, or "ERR: ..." and exits 1.
 
-MODDIR=${0%/*}
-ANCHOR="$MODDIR/gpu_stock_anchor"
-TABLE="$MODDIR/gpu_stock_table"
+# This script lives in scripts/; the module root is one level up.
+case "$0" in */*) _here=${0%/*} ;; *) _here=. ;; esac
+MODDIR="$(cd "$_here/.." 2>/dev/null && pwd)"
+mkdir -p "$MODDIR/state" 2>/dev/null
+ANCHOR="$MODDIR/state/gpu_stock_anchor"
+TABLE="$MODDIR/state/gpu_stock_table"
 CONF="$MODDIR/config/config.prop"
 PARAMS=/sys/module/overclock_mt6789/parameters
 
@@ -51,14 +55,15 @@ ANCHOR_1100_VOLT=90000
 STEP_VOLT=5000
 MIN_VOLT=80000
 MAX_VOLT=100000
-MAX_CLAMP_KHZ=1600000
-MAX_CHIP_STEP=7500
+MAX_CLAMP_KHZ=1650000
+MAX_CHIP_STEP=5625
+# The stock table may lower the AVS margin measured at the anchor, but only by
+# this much. One odd OPP row (margin 0) used to pull the base up to 900 mV and
+# push 1.3 GHz straight to the 1.0 V limit.
+MAX_MARGIN_DROP=3750
 OFFSET_MIN=-2500
 OFFSET_MAX=6250
 
-# Print "freq volt" for every row of a GPU OPP dump. Understands both the
-# gpufreqv2 proc format ("freq: N, volt: N") and this module's own dump
-# ("[ i] N KHz  N mV*100 vsram=...").
 parse_rows() {
     while IFS= read -r l; do
         f="$(echo "$l" | sed -n 's/.*freq: *\([0-9][0-9]*\).*/\1/p')"
@@ -103,8 +108,8 @@ case "$target" in
         exit 1
         ;;
 esac
-if [ "$target" -lt 1000000 ] || [ "$target" -gt 1750000 ]; then
-    echo "ERR: target $target outside [1000000, 1750000]"
+if [ "$target" -lt 1000000 ] || [ "$target" -gt 1650000 ]; then
+    echo "ERR: target $target outside configured safe range [1000000, 1650000]"
     exit 1
 fi
 
@@ -140,6 +145,7 @@ if [ "$anchor_ok" != "1" ]; then
 fi
 
 avs_delta=$((REF_SIGNED_VOLT - av))
+anchor_delta="$avs_delta"
 chip_step="$STEP_VOLT"
 if [ -f "$TABLE" ]; then
     n=0
@@ -154,6 +160,9 @@ if [ -f "$TABLE" ]; then
         if [ "$n" -eq 1 ]; then f0="$tf"; v0="$tv"; fi
         if [ "$n" -eq 2 ]; then f1="$tf"; v1="$tv"; fi
     done < "$TABLE"
+    floor_delta=$(( anchor_delta - MAX_MARGIN_DROP ))
+    [ "$floor_delta" -lt 0 ] && floor_delta=0
+    [ "$avs_delta" -lt "$floor_delta" ] && avs_delta="$floor_delta"
     if [ "$f0" -gt "$f1" ] && [ "$v0" -gt "$v1" ] && [ "$f1" -gt 0 ]; then
         cs=$(( ((v0 - v1) * 100000 + (f0 - f1) - 1) / (f0 - f1) ))
         [ "$cs" -gt "$chip_step" ] && chip_step="$cs"
@@ -165,8 +174,9 @@ base=$((ANCHOR_1100_VOLT - avs_delta))
 if [ "$target" -le 1100000 ]; then
     out="$base"
 else
-    steps=$(( (target - 1100000 + 99999) / 100000 ))
-    out=$(( base + steps * chip_step ))
+    delta_khz=$((target - 1100000))
+    extra_raw=$(( (delta_khz * chip_step + 99999) / 100000 ))
+    out=$(( base + extra_raw ))
 fi
 
 offset=0
@@ -196,7 +206,7 @@ if [ "$out" -gt "$MAX_VOLT" ]; then
 fi
 
 if [ "${2:-}" = "explain" ]; then
-    echo "explain: avs_margin=$avs_delta base_1.1GHz=$base step_per_100MHz=$chip_step offset=$offset table=$([ -f "$TABLE" ] && echo yes || echo no)" >&2
+    echo "explain: avs_margin=$avs_delta base_1.1GHz=$base step_per_100MHz=$chip_step anchor_margin=$anchor_delta offset=$offset table=$([ -f "$TABLE" ] && echo yes || echo no)" >&2
 fi
 
 echo "$out"

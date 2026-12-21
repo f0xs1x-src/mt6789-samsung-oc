@@ -5,110 +5,63 @@
 # vermagic to the running kernel.
 
 DEVICE_PROFILE="$MODPATH/config/device_profile.prop"
-EXPECTED_MODELS="SM-A075* SM-A155* SM-A165* SM-A175* SM-A245*"
-EXPECTED_ONEUI_MAJOR="9"
-REQUIRE_ONEUI=1
+MODDIR="$MODPATH"
+if [ ! -f "$MODPATH/scripts/oc_lib.sh" ]; then
+    abort "Missing scripts/oc_lib.sh"
+fi
+. "$MODPATH/scripts/oc_lib.sh"
+oc_state_init
 
-[ -f "$DEVICE_PROFILE" ] && . "$DEVICE_PROFILE"
+oc_say() { ui_print "- $*"; }
+oc_load_profile "$DEVICE_PROFILE" || abort "Missing config/device_profile.prop"
+ui_print "- OC MT6789 (Samsung G99, Kernel 6.12)"
 
-getprop_first() {
-    for _p in "$@"; do
-        _v="$(getprop "$_p" 2>/dev/null)"
-        if [ -n "$_v" ]; then
-            echo "$_v"
-            return 0
-        fi
-    done
-    return 1
-}
-
-check_target() {
-    MODEL="$(getprop_first ro.product.model ro.vendor.product.model ro.product.system.model)"
-    if [ -z "$MODEL" ]; then
-        ui_print "- Device model property is empty"
-        return 1
-    fi
-    _model_ok=0
-    for _pat in $EXPECTED_MODELS $EXPECTED_MODEL; do
-        case "$MODEL" in
-            $_pat) _model_ok=1; break ;;
-        esac
-    done
-    if [ "$_model_ok" != "1" ]; then
-        ui_print "- Unsupported device: $MODEL"
-        return 1
-    fi
-
-    if [ "$REQUIRE_ONEUI" = "1" ]; then
-        ONEUI="$(getprop_first \
-            ro.build.version.oneui.release \
-            ro.build.version.oneui \
-            ro.system.build.version.oneui.release \
-            ro.system.build.version.oneui)"
-        if [ -z "$ONEUI" ]; then
-            ui_print "- One UI version property not found"
-            return 1
-        fi
-        case "$ONEUI" in
-            "$EXPECTED_ONEUI_MAJOR"*) ;;
-            *) ui_print "- Unsupported One UI: $ONEUI (expected major $EXPECTED_ONEUI_MAJOR)"; return 1 ;;
-        esac
-    else
-        ui_print "- One UI version check disabled by config"
-    fi
-
-    return 0
-}
-
-ui_print "- OC MT6789 (Samsung G99) install-time CRC + vermagic patch"
-
-if ! check_target; then
+if ! oc_check_target; then
     abort "Unsupported device or One UI version"
 fi
-
-if [ ! -f "$MODPATH/common.sh" ]; then
-    abort "Missing common.sh"
-fi
-. "$MODPATH/common.sh"
-
 if [ ! -f "$MODPATH/oc_mt6789.ko" ]; then
     abort "Missing unpatched oc_mt6789.ko"
 fi
-
-if [ ! -f "$MODPATH/bin/kopatch" ]; then
-    abort "Missing bin/kopatch"
+if [ ! -f "$OC_KOPATCH" ]; then
+    abort "Missing system/bin/kopatch"
+fi
+if command -v set_perm >/dev/null 2>&1; then
+    set_perm "$OC_KOPATCH" 0 0 0755 u:object_r:system_file:s0 2>/dev/null || chmod 0755 "$OC_KOPATCH"
+else
+    chmod 0755 "$OC_KOPATCH"
+fi
+if [ ! -x "$OC_KOPATCH" ]; then
+    abort "kopatch could not be made executable"
 fi
 
-chmod 0755 "$MODPATH/bin/kopatch"
-
-if [ ! -x "$MODPATH/bin/kopatch" ]; then
-    abort "bin/kopatch could not be made executable"
-fi
-
-for _f in apply_oc.sh restore_oc.sh gpu_auto_volt.sh service.sh verify.sh selftest.sh uninstall.sh common.sh; do
+for _f in service.sh uninstall.sh scripts/oc_lib.sh scripts/apply_oc.sh scripts/restore_oc.sh \
+          scripts/gpu_auto_volt.sh scripts/verify.sh scripts/selftest.sh; do
     [ -f "$MODPATH/$_f" ] && chmod 0755 "$MODPATH/$_f"
 done
-chmod 0644 "$MODPATH/config/config.prop" "$MODPATH/config/device_profile.prop" \
-    "$MODPATH/config/extra_crcs.map" "$MODPATH/module.prop" 2>/dev/null
-[ -f "$MODPATH/webroot/index.html" ] && chmod 0644 "$MODPATH/webroot/index.html"
 
+chmod 0644 "$MODPATH/config/config.prop" "$MODPATH/config/device_profile.prop" \
+    "$MODPATH/config/extra_crcs.map" "$MODPATH/config/critical_syms.map" "$MODPATH/module.prop" 2>/dev/null
+[ -f "$MODPATH/webroot/index.html" ] && chmod 0644 "$MODPATH/webroot/index.html"
 ui_print "- Model: $(getprop ro.product.model)"
 ui_print "- One UI: $(getprop_first ro.build.version.oneui.release ro.build.version.oneui)"
 ui_print "- Kernel: $(uname -r)"
 ui_print "- Harvesting CRCs from device modules"
 
-"$MODPATH/bin/kopatch" patch "$MODPATH/oc_mt6789.ko" \
+ABI_ARGS="--critical $MODPATH/config/critical_syms.map"
+[ "${ALLOW_ABI_DIFF:-0}" = "1" ] && ABI_ARGS="$ABI_ARGS --allow-abi-diff"
+"$OC_KOPATCH" patch "$MODPATH/oc_mt6789.ko" \
     --module-dir /vendor/lib/modules \
     --module-dir /vendor_dlkm/lib/modules \
     --extra-crcs "$MODPATH/config/extra_crcs.map" \
+    $ABI_ARGS \
     --vermagic "$(uname -r)" \
     --output "$MODPATH/oc_mt6789.ko.patched" \
     --strict || abort "CRC/vermagic patch failed; module was not installed"
 
 mv -f "$MODPATH/oc_mt6789.ko.patched" "$MODPATH/oc_mt6789.ko"
 chmod 0644 "$MODPATH/oc_mt6789.ko"
+printf '%s\n' "$(uname -r)" > "$OC_STATE_DIR/flashed_kernel"
 
-printf '%s\n' "$(uname -r)" > "$MODPATH/flashed_kernel"
 MODID="$(sed -n 's/^id=//p' "$MODPATH/module.prop" | head -n 1)"
 MODROOT=/data/adb/modules
 OLD="$MODROOT/$MODID"
@@ -117,7 +70,7 @@ ui_print " "
 ui_print "- Module build: $NEW_BUILD"
 
 ko_build() {
-    "$MODPATH/bin/kopatch" info "$1" version 2>/dev/null | head -n 1
+    "$OC_KOPATCH" info "$1" version 2>/dev/null | head -n 1
 }
 
 if oc_is_loaded; then
@@ -132,7 +85,7 @@ if oc_is_loaded; then
         if oc_try_unload; then
             ui_print "- Old kernel module unloaded; the new one loads on next boot"
         else
-            printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$NEW_BUILD" > "$MODPATH/reboot_required"
+            printf 'loaded=%s installed=%s\n' "${LOADED_BUILD:-?}" "$NEW_BUILD" > "$OC_STATE_DIR/reboot_required"
             ui_print "- It cannot be unloaded live: REBOOT to run the new build"
         fi
         MODDIR="$MODPATH"
@@ -150,7 +103,7 @@ fi
 
 if [ -d "$OLD" ]; then
     for _f in applied_state boot_attempts flashed_kernel installed_build reboot_required; do
-        rm -f "$OLD/$_f" 2>/dev/null
+        rm -f "$OLD/state/$_f" "$OLD/$_f" 2>/dev/null
     done
 fi
 
@@ -173,14 +126,23 @@ for _f in /data/local/tmp/overclock_mt6789.ko /data/local/tmp/oc_mt6789.ko; do
     rm -f "$_f" 2>/dev/null
 done
 
-printf '%s\n' "$NEW_BUILD" > "$MODPATH/installed_build"
+printf '%s\n' "$NEW_BUILD" > "$OC_STATE_DIR/installed_build"
 migrate_config() {
     _old="$OLD/config/config.prop"
     _new="$MODPATH/config/config.prop"
     [ -f "$_old" ] && [ -f "$_new" ] || return 0
     _n=0
     _skip_rev=""
-    grep -q '^CONFIG_REV=2$' "$_old" || _skip_rev="CPU_VOLT_AUTO CPU_BIG_STOCK_VOLT_RAW"
+    grep -q '^CONFIG_REV=2$\|^CONFIG_REV=3$\|^CONFIG_REV=4$\|^CONFIG_REV=5$' "$_old" || _skip_rev="CPU_VOLT_AUTO CPU_BIG_STOCK_VOLT_RAW"
+    if ! grep -q '^CONFIG_REV=3$\|^CONFIG_REV=4$\|^CONFIG_REV=5$' "$_old"; then
+        _skip_rev="$_skip_rev AUTO_GPU AUTO_CPU CPU_VOLT_AUTO"
+    fi
+    if ! grep -q '^CONFIG_REV=4$\|^CONFIG_REV=5$' "$_old"; then
+        _skip_rev="$_skip_rev GPU_VOLT_AUTO"
+    fi
+    if ! grep -q '^CONFIG_REV=5$' "$_old"; then
+        _skip_rev="$_skip_rev GPU_TARGET_VOLT CPU_STATS_REFRESH CPU_VOLT_REASSERT"
+    fi
     while IFS='=' read -r _k _v; do
         case "$_k" in
             ''|'#'*|*[!A-Z0-9_]*) continue ;;

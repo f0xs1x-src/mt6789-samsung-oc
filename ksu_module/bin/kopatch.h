@@ -20,6 +20,8 @@ typedef struct {
     const char *vermagic;
     bool no_vermagic;
     bool strict;
+    const char *critical_map;
+    bool allow_abi_diff;
 } PatchConfig;
 
 typedef struct CrcEntry {
@@ -44,7 +46,7 @@ void crc_table_set(CrcTable *table, const char *symbol, uint32_t crc);
 bool crc_table_get(const CrcTable *table, const char *symbol, uint32_t *out_crc);
 int crc_table_load_map(CrcTable *table, const char *filepath);
 int harvest_directory(CrcTable *table, const char *dir_path);
-int patch_ko_file(const PatchConfig *cfg, const CrcTable *table);
+int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable *critical);
 int ko_info(const char *path, const char *key);
 
-#endif /* KOPATCH_H */
+#endif

@@ -33,7 +33,7 @@ tidak otomatis sama.
    gpufreq, `fhctl:mtk_fh_set_rate`, GED) dicari lewat nama symbol, bukan offset
    tetap. Selama symbol-nya ada di kernel device itu, jalurnya sama.
 2. **Vermagic ditulis ulang per device.** `insmod` menolak modul yang
-   `vermagic`-nya beda dengan `uname -r`. `bin/kopatch` menulis ulang string
+   `vermagic`-nya beda dengan `uname -r`. `system/bin/kopatch` menulis ulang string
    `vermagic=` di `.modinfo` memakai `uname -r` device (`--vermagic RELEASE`,
    atau `--no-vermagic`).
 3. **CRC dipanen dari device itu sendiri.** `kopatch` membaca `__versions` dari
@@ -68,8 +68,8 @@ tidak otomatis sama.
 
 ## Cara verifikasi di device lain (read-only dulu)
 
-1. `su -c "sh /data/adb/modules/<folder>/verify.sh"` setelah install; lihat
-   `load.log`: harus ada `re-patched OK for <uname -r>` dan `module: loaded`.
+1. `su -c "sh /data/adb/modules/<folder>/scripts/verify.sh"` setelah install; lihat
+   `state/load.log`: harus ada `re-patched OK for <uname -r>` dan `module: loaded`.
 2. Dump tabel CPU: `cat /sys/module/overclock_mt6789/parameters/cpu_lut_table`,
    cocokkan `sw_freq(RAM)` vs `hw_freq(MMIO)` (harus `OK`) dan catat `nr_opp`,
    clock stock row 0, serta voltase LUT-nya.
@@ -91,7 +91,7 @@ V(target) = base + 5000 raw per 100 MHz di atas 1.1 GHz
 Margin diukur di tiga OPP teratas terhadap tabel signed dan diambil yang
 terkecil. Kalau tabel working chip naik lebih curam dari 50 mV per 100 MHz,
 kemiringan itu yang dipakai (maksimal 75 mV). Anchor stock dibaca sekali saat
-tabel masih stock dan disimpan di `gpu_stock_anchor` / `gpu_stock_table`.
+tabel masih stock dan disimpan di `state/gpu_stock_anchor` / `state/gpu_stock_table`.
 
 Hasil di HP uji:
 
@@ -183,7 +183,7 @@ Modul kernel tidak di-unload saat soft reboot, jadi OC yang aktif tetap aktif.
 
 - Modul ini di-force-load dengan CRC ditulis ulang. Kalau kernel berubah,
   `service.sh` mem-patch ulang CRC dan vermagic otomatis.
-- Jangan set `CPU_VOLT_WRITE_ENABLE=1`. Itu pernah merusak LUT row 0 sampai
+- `CPU_VOLT_WRITE_ENABLE` kini one-shot: modul menghapusnya sendiri setelah tiap apply, dan menu Advanced CPU LUT di WebUI sudah dihilangkan. Jangan set `CPU_VOLT_WRITE_ENABLE=1` secara manual sebagai mode permanen. Itu pernah merusak LUT row 0 sampai
   perlu power-off penuh.
 - `CPU_VOLT_AUTO=1` (default) tetap menulis field voltase LUT (bit 28:12) satu
   kali per step 100 MHz. Field itu ditandai *unverified* di source; untuk profil
@@ -229,3 +229,12 @@ cat $P/oc_status    # qos=1 artinya mode QoS aktif
 Kalau cluster tetap turun ke 1.9/2.1 padahal `qos_max_agg` >= clock OC dan
 `lut0 == table0`, batasnya ada di firmware (MCUPM/EEM) dan tidak bisa diperbaiki
 dari modul ini. Kirim output `cpu_limits` + `dmesg | grep oc_mt6789`.
+
+
+## Catatan v1.2.0 (audit)
+
+- Tabel EM CPU hanya diubah field frequency-nya (perf/cost tidak), dan dipulihkan lewat Restore (target 0). Tidak dipulihkan saat unload modul. Efek ke scheduler/EAS belum diukur.
+- Urutan lock: `oc_lock` -> `policy->rwsem`. Worker PLL GPU dan handler kretprobe tidak boleh mengambil `oc_lock` (dipakai `cancel_delayed_work_sync` di bawah lock).
+- Identitas cluster dibuktikan dengan ukuran policy (6+2 di MT6789) selain urutan CPU; kalau urutannya terbalik, CPU Apply ditolak.
+- Jalur `cpu_policy_targets_khz` (multi-policy dinamis) tidak punya module_param, jadi tidak terjangkau. Di MT6789 (2 policy) tidak berpengaruh.
+- Audit statis saja. Belum ada build ulang kernel module, uji runtime, atau stress test di perangkat.

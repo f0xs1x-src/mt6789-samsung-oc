@@ -8,7 +8,7 @@ obj-m := overclock_mt6789.o
 # MODULE_VERSION (/sys/module/overclock_mt6789/version) and in ksu_module/build_id,
 # so the installer can tell an old build from a new one.
 SRC_DIR     := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-OC_VERSION  := 1.0.0
+OC_VERSION  := 1.0.0-test3
 OC_BUILD_ID ?= $(OC_VERSION)-$(shell sha256sum $(SRC_DIR)overclock_mt6789.c 2>/dev/null | cut -c1-8)
 
 CLANG_PREBUILT_BIN := $(shell \
@@ -39,6 +39,9 @@ ccflags-y := \
 
 .PHONY: all clean install uninstall check-clang print-build-id
 
+print-build-id:
+	@echo $(OC_BUILD_ID)
+
 all:
 	@printf '#define OC_BUILD_ID "%s"\n' "$(OC_BUILD_ID)" > $(SRC_DIR)oc_build_id.h
 	@echo "  [overclock_mt6789] Build id: $(OC_BUILD_ID)"
@@ -65,12 +68,6 @@ all:
 	else \
 		echo "WARNING: llvm-strip not found at $(CLANG_PATH) — shipping unstripped .ko."; \
 	fi
-
-# Helper target only; keep it after 'all' so a bare `make` builds the module.
-# Do NOT set .DEFAULT_GOAL here: kbuild includes this Makefile in recursive
-# sub-makes, and overriding their default goal makes the build recurse forever.
-print-build-id:
-	@echo $(OC_BUILD_ID)
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) clean

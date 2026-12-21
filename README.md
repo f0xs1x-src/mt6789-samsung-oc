@@ -25,7 +25,7 @@ One build covers all of them, for three reasons:
   same drivers, and the module finds them by symbol name instead of a fixed
   address.
 - `vermagic` and the symbol CRCs are not baked into the build. At install time,
-  and again on every boot where `uname -r` changed, `bin/kopatch` rewrites both:
+  and again on every boot where `uname -r` changed, `system/bin/kopatch` rewrites both:
   CRCs are harvested from the `.ko` files already on that phone
   (`/vendor/lib/modules`, `/vendor_dlkm/lib/modules`). A module built for one
   A07 kernel has been loaded on an A155F kernel build with this mechanism.
@@ -66,8 +66,12 @@ su -c "/data/adb/ksud soft-reboot"
 Open the module's WebUI from KernelSU Manager (not from a file manager, it needs
 the KernelSU bridge).
 
-- **GPU**: pick a preset from 1.1 to 1.6 GHz and press Apply. The voltage is
-  worked out for your chip and the clock is walked up in 100 MHz steps.
+- **GPU**: choose a validated preset or type a whole-number Target MHz
+  (4 digits, 1000 to 1650, for example 1346) and press Apply. Anything typed above
+  1650 snaps to 1650. The WebUI converts MHz to kHz (1346 MHz = 1346000 kHz) and
+  the custom target is written exactly; the transition ramp may still pass
+  through 100 MHz steps.
+  Auto Voltage is recalculated for the exact target as you type.
 - **CPU**: pick little and big clocks in 100 MHz steps and press Apply.
 - **Restore**: puts GPU and CPU back to stock clocks for this boot.
 - Every Apply also writes `config/config.prop`, so the same values are used
@@ -83,7 +87,7 @@ Apply-on-boot toggles in the WebUI) then choose which side is applied.
 
 | | Default | Presets |
 |---|---|---|
-| GPU | 1.1 GHz, about 806 mV on the test unit | 1.1 to 1.6 GHz |
+| GPU | 1.1 GHz, about 806 mV on the test unit | 1.1 to 1.65 GHz (custom 1000 to 1650 MHz) |
 | CPU little | 2.1 GHz | 2.0 to 2.6 GHz |
 | CPU big | 2.3 GHz | 2.2 to 2.5 GHz |
 
@@ -93,9 +97,11 @@ rounded down to a 100 MHz step.
 
 GPU voltage is not a fixed number per clock. `gpu_auto_volt.sh` takes the
 vendor-signed worst-case table, compares it with your chip's own stock table to
-get its silicon margin, and extrapolates from there (50 mV per 100 MHz above
-1.1 GHz, rounded up to 6.25 mV). A chip with more margin ends up with a lower
-voltage. The little cluster does the same with its own CPU LUT, and each 100 MHz
+get its silicon margin, and calculates from the 1.1 GHz anchor using a
+proportional 50 mV / 100 MHz slope for the exact target (not rounded to a
+100 MHz bucket), then rounds voltage upward to 6.25 mV. A chip with more margin
+ends up with a lower voltage. This is a conservative estimate based on the
+available vendor/device tables, not a guarantee of stability on every chip. The little cluster does the same with its own CPU LUT, and each 100 MHz
 step is written together with that step's voltage. The big cluster stays on its
 stock voltage.
 
@@ -129,7 +135,7 @@ step. When one shows up, go back two steps and stay there. Do the testing with
 voltage alone unless you have a reason; a CPU that gets too little voltage
 resets the phone without leaving a log.
 
-`sh gpu_auto_volt.sh <khz> explain` prints the margin, slope and trim behind a
+`sh scripts/gpu_auto_volt.sh <khz> explain` prints the margin, slope and trim behind a
 result.
 
 ### Power
@@ -159,7 +165,7 @@ more than the one before it.
 Everything here comes from one A07 unit. A different device, or another chip of
 the same model, may stop earlier or later.
 
-- **GPU 1.5 and 1.6 GHz** both sit at the driver's 1.0 V ceiling. They held up in
+- **GPU 1.5 GHz and up** (to the 1.65 GHz limit) sit at the driver's 1.0 V ceiling. They held up in
   short WebGL runs on the test unit. 1.7 GHz reaches the clock and then throws
   Mali job faults (`0x4002`) and resets the GPU, so it is not offered.
 - **Little 2.4 GHz and up** is burst speed. After a few seconds of heavy
@@ -173,8 +179,8 @@ the same model, may stop earlier or later.
 ## Check and restore
 
 ```sh
-su -c "sh /data/adb/modules/oc_mt6789_g99/verify.sh"
-su -c "tail -n 80 /data/adb/modules/oc_mt6789_g99/load.log"
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/verify.sh"
+su -c "tail -n 80 /data/adb/modules/oc_mt6789_g99/state/load.log"
 ```
 
 A good boot shows `module: loaded`, `gpu_oc_result=OK: ...` and
@@ -182,18 +188,18 @@ A good boot shows `module: loaded`, `gpu_oc_result=OK: ...` and
 read back `0`, so read the result strings instead.
 
 ```sh
-su -c "sh /data/adb/modules/oc_mt6789_g99/restore_oc.sh"        # both
-su -c "sh /data/adb/modules/oc_mt6789_g99/restore_oc.sh gpu"    # GPU only
-su -c "sh /data/adb/modules/oc_mt6789_g99/restore_oc.sh cpu"    # CPU only
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/restore_oc.sh"        # both
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/restore_oc.sh gpu"    # GPU only
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/restore_oc.sh cpu"    # CPU only
 ```
 
 To test a build on your phone, run the self-test and send the log
 (`/sdcard/oc_selftest.log`):
 
 ```sh
-su -c "sh /data/adb/modules/oc_mt6789_g99/selftest.sh"          # read-only checks
-su -c "sh /data/adb/modules/oc_mt6789_g99/selftest.sh apply"    # apply, time, record, restore
-su -c "sh /data/adb/modules/oc_mt6789_g99/selftest.sh watch 60" # record while you run a game
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/selftest.sh"          # read-only checks
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/selftest.sh apply"    # apply, time, record, restore
+su -c "sh /data/adb/modules/oc_mt6789_g99/scripts/selftest.sh watch 60" # record while you run a game
 ```
 
 `apply` raises clocks using `config/config.prop`, so keep `AUTO_APPLY=0` while
@@ -207,7 +213,7 @@ memory, and disable or remove the module in KernelSU Manager so it does not load
 again.
 
 If the module fails to load twice in a row, the bootloop guard stops trying.
-Delete `boot_attempts` in the module folder to let it try again after you have
+Delete `state/boot_attempts` in the module folder to let it try again after you have
 fixed the cause.
 
 ## Build

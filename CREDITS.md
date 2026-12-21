@@ -38,7 +38,7 @@ MT6789 phones on One UI 9.
 - GitHub: [f0xs1x-src](https://github.com/f0xs1x-src/overclock-mt6789)
 - Contributions:
   - multi-model / One UI 9 device gate (`EXPECTED_MODEL`, `EXPECTED_MODELS`)
-  - kernel CRC profile from the A07 unit and the `extra_crcs.map` overrides
+  - kernel CRC profile and the `extra_crcs.map` overrides
   - `vermagic` rewriting in `kopatch` for a cross-model `.ko`
   - default GPU/CPU profile and per-chip voltage derivation
   - WebUI CPU sysfs parameter-name fix, labels and defaults
@@ -46,8 +46,8 @@ MT6789 phones on One UI 9.
 
 ## Vendor and platform components
 
-- **Samsung** — Galaxy A07 kernel, vendor modules, and GPLv2 kernel source.
-  Kernel source: [Samsung Open Source Release Center — SM-A075F](https://opensource.samsung.com/uploadSearch?searchValue=SM-A075F);
+- **Samsung** — Galaxy kernel 6.12, vendor modules, and GPLv2 kernel source.
+  Kernel source: [Samsung Open Source Release Center](https://opensource.samsung.com);
   the sibling models publish theirs the same way.
 - **MediaTek** — MT6789 / Helio G99 platform drivers (`gpufreq`, GED,
   `cpufreq-hw`, MFGPLL).

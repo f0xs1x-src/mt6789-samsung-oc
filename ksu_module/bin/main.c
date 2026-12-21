@@ -8,7 +8,8 @@ static void print_usage(void) {
     fprintf(stderr,
             "usage: kopatch patch INPUT.ko -o OUTPUT.ko "
             "[--crc-map F] [--module-dir D] [--extra-crcs F] "
-            "[--vermagic R] [--no-vermagic] [--strict]\n"
+            "[--vermagic R] [--no-vermagic] [--strict] "
+            "[--critical F] [--allow-abi-diff]\n"
             "       kopatch info FILE.ko [KEY]\n");
 }
 
@@ -44,6 +45,11 @@ int main(int argc, char **argv) {
             cfg.no_vermagic = true;
         } else if (strcmp(argv[i], "--strict") == 0) {
             cfg.strict = true;
+        } else if (strcmp(argv[i], "--critical") == 0) {
+            if (++i >= argc) { print_usage(); return 1; }
+            cfg.critical_map = argv[i];
+        } else if (strcmp(argv[i], "--allow-abi-diff") == 0) {
+            cfg.allow_abi_diff = true;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "unknown option: %s\n", argv[i]);
             return 1;
@@ -83,7 +89,13 @@ int main(int argc, char **argv) {
         crc_table_load_map(&table, cfg.extra_crcs[i]);
     }
 
-    int rc = patch_ko_file(&cfg, &table);
+    CrcTable critical;
+    crc_table_init(&critical);
+    if (cfg.critical_map)
+        crc_table_load_map(&critical, cfg.critical_map);
+
+    int rc = patch_ko_file(&cfg, &table, cfg.critical_map ? &critical : NULL);
+    crc_table_free(&critical);
     crc_table_free(&table);
     return rc;
 }

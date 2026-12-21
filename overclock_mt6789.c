@@ -149,6 +149,8 @@ static void __iomem *g_apmixed_va;
 #define POSDIV_SHIFT   24U
 
 #define POSDIV_2_MAX_FREQ  1750000U
+/* Highest GPU clock that was ever validated; 1.7 GHz+ faulted the Mali. */
+#define GPU_OC_MAX_KHZ     1650000U
 #define POSDIV_4_MIN_FREQ  375000U
 #define VGPU_MAX_VOLT      100000U
 #define VGPU_MIN_VOLT      50000U
@@ -201,7 +203,7 @@ static __nocfi bool write_pll_con1_safe(void __iomem *reg, const char *pll_name,
 				 unsigned int freq_old_khz, unsigned int freq_new_khz)
 {
 	enum gpufreq_posdiv target_posdiv;
-	unsigned int pcw, pll;
+	unsigned int pcw, pll, cur_posdiv;
 
 	if (!reg || !sym_mtk_fh_set_rate)
 		return false;
@@ -211,20 +213,27 @@ static __nocfi bool write_pll_con1_safe(void __iomem *reg, const char *pll_name,
 	if (!pcw)
 		return false;
 
-	if (freq_new_khz > freq_old_khz) {
+	/*
+	 * Order the two writes from what the register says right now, not from
+	 * a remembered clock (that went stale whenever the vendor driver moved
+	 * the PLL itself). A larger divider lowers the output, so it is written
+	 * first; otherwise the new PCW goes in first and the divider after.
+	 */
+	(void)freq_old_khz;
+	cur_posdiv = (readl(reg) >> POSDIV_SHIFT) & 0x7u;
 
-		if (!sym_mtk_fh_set_rate(pll_name, pcw, target_posdiv))
-			return false;
+	if ((unsigned int)target_posdiv > cur_posdiv) {
 		pll = (readl(reg) & 0xF8FFFFFFu) | ((unsigned)target_posdiv << POSDIV_SHIFT);
 		writel(pll, reg);
 		udelay(20);
+		if (!sym_mtk_fh_set_rate(pll_name, pcw, target_posdiv))
+			return false;
 	} else {
-
+		if (!sym_mtk_fh_set_rate(pll_name, pcw, target_posdiv))
+			return false;
 		pll = (readl(reg) & 0xF8FFFFFFu) | ((unsigned)target_posdiv << POSDIV_SHIFT);
 		writel(pll, reg);
 		udelay(20);
-		if (!sym_mtk_fh_set_rate(pll_name, pcw, target_posdiv))
-			return false;
 	}
 	return true;
 }
@@ -264,6 +273,9 @@ static __nocfi int gpu_patch_one_index(struct gpufreq_opp_info *wt,
 					unsigned int freq, unsigned int volt,
 					unsigned int vsram)
 {
+	unsigned int posdiv = freq_to_posdiv_gpu(freq);
+	bool raising;
+
 	if (idx < 0 || idx >= n || idx >= GPU_OPP_MAX)
 		return -EINVAL;
 
@@ -272,16 +284,41 @@ static __nocfi int gpu_patch_one_index(struct gpufreq_opp_info *wt,
 		g_gpu_patched[idx] = true;
 	}
 
-	wt[idx].freq   = freq;
-	wt[idx].volt   = volt;
-	wt[idx].vsram  = vsram;
-	wt[idx].posdiv = freq_to_posdiv_gpu(freq);
+	raising = freq > wt[idx].freq;
 
-	if (st) {
-		st[idx].freq   = freq;
-		st[idx].volt   = volt;
-		st[idx].vsram  = vsram;
-		st[idx].posdiv = freq_to_posdiv_gpu(freq);
+	/*
+	 * The vendor DVFS code reads this table without a lock, so every
+	 * intermediate state has to be safe: going up, the voltage lands before
+	 * the clock; going down, the clock drops before the voltage.
+	 */
+	if (raising) {
+		WRITE_ONCE(wt[idx].volt, volt);
+		WRITE_ONCE(wt[idx].vsram, vsram);
+		if (st) {
+			WRITE_ONCE(st[idx].volt, volt);
+			WRITE_ONCE(st[idx].vsram, vsram);
+		}
+		smp_wmb();
+		WRITE_ONCE(wt[idx].posdiv, posdiv);
+		WRITE_ONCE(wt[idx].freq, freq);
+		if (st) {
+			WRITE_ONCE(st[idx].posdiv, posdiv);
+			WRITE_ONCE(st[idx].freq, freq);
+		}
+	} else {
+		WRITE_ONCE(wt[idx].posdiv, posdiv);
+		WRITE_ONCE(wt[idx].freq, freq);
+		if (st) {
+			WRITE_ONCE(st[idx].posdiv, posdiv);
+			WRITE_ONCE(st[idx].freq, freq);
+		}
+		smp_wmb();
+		WRITE_ONCE(wt[idx].volt, volt);
+		WRITE_ONCE(wt[idx].vsram, vsram);
+		if (st) {
+			WRITE_ONCE(st[idx].volt, volt);
+			WRITE_ONCE(st[idx].vsram, vsram);
+		}
 	}
 	return 0;
 }
@@ -298,6 +335,7 @@ static __nocfi int gpu_patch_working_table(unsigned int freq, unsigned int volt,
 			   unsigned int vsram)
 {
 	struct gpufreq_opp_info *wt, *st = NULL;
+	unsigned int stock_freq, stock_volt;
 	int n, ret;
 
 	if (!sym_gpufreq_get_working_table || !sym_gpufreq_get_opp_num) {
@@ -315,6 +353,21 @@ static __nocfi int gpu_patch_working_table(unsigned int freq, unsigned int volt,
 		return -ENODATA;
 	}
 
+	/* The top OPP has to stay the top OPP. */
+	if (n > 1 && freq <= wt[1].freq) {
+		snprintf(gpu_oc_result, sizeof(gpu_oc_result),
+			 "FAIL: idx0 freq %u must stay above idx1 (%u)", freq, wt[1].freq);
+		return -ERANGE;
+	}
+	/* Never run the stock clock or more on less than the stock voltage. */
+	stock_freq = g_gpu_patched[0] ? g_gpu_orig[0].freq : wt[0].freq;
+	stock_volt = g_gpu_patched[0] ? g_gpu_orig[0].volt : wt[0].volt;
+	if (freq >= stock_freq && volt < stock_volt) {
+		snprintf(gpu_oc_result, sizeof(gpu_oc_result),
+			 "FAIL: volt %u below stock %u for freq %u", volt, stock_volt, freq);
+		return -ERANGE;
+	}
+
 	ret = gpu_patch_one_index(wt, st, n, 0, freq, volt, vsram);
 	if (ret) {
 		snprintf(gpu_oc_result, sizeof(gpu_oc_result), "FAIL: idx0 patch rejected (%d)", ret);
@@ -328,19 +381,31 @@ static __nocfi int gpu_patch_working_table(unsigned int freq, unsigned int volt,
 	return 0;
 }
 
-static __nocfi void gpu_restore_working_table(void)
+/* Returns the clock (kHz) the PLL was explicitly reprogrammed to, or 0. */
+static __nocfi unsigned int gpu_restore_working_table(void)
 {
 	struct gpufreq_opp_info *wt, *st = NULL;
-	int i, n;
+	unsigned int pll_fix_khz = 0, pll_done_khz = 0;
+	int i, n, cur_idx;
 
 	if (!sym_gpufreq_get_working_table || !sym_gpufreq_get_opp_num)
-		return;
+		return 0;
 	wt = (struct gpufreq_opp_info *)sym_gpufreq_get_working_table(TARGET_GPU);
 	if (!wt)
-		return;
+		return 0;
 	if (sym_gpufreq_get_signed_table)
 		st = (struct gpufreq_opp_info *)sym_gpufreq_get_signed_table(TARGET_GPU);
 	n = sym_gpufreq_get_opp_num(TARGET_GPU);
+
+	/*
+	 * Restoring the table alone leaves the PLL at the overclock until the
+	 * next DVFS commit. If this module programmed the PLL for the OPP the
+	 * GPU last committed, program it back to that OPP's stock clock.
+	 */
+	cur_idx = atomic_read(&g_last_commit_idx);
+	if (g_last_pll_freq && g_apmixed_va && cur_idx >= 0 &&
+	    cur_idx < GPU_OPP_MAX && cur_idx < n && g_gpu_patched[cur_idx])
+		pll_fix_khz = g_gpu_orig[cur_idx].freq;
 
 	for (i = 0; i < GPU_OPP_MAX && i < n; i++) {
 		if (!g_gpu_patched[i])
@@ -351,8 +416,12 @@ static __nocfi void gpu_restore_working_table(void)
 		ged_snapshot_resync(i, &g_gpu_orig[i]);
 		g_gpu_patched[i] = false;
 	}
+	if (pll_fix_khz &&
+	    write_pll_con1_safe(MFGPLL_CON1, MFG_PLL_NAME, g_last_pll_freq, pll_fix_khz))
+		pll_done_khz = pll_fix_khz;
 	atomic_set(&g_last_commit_idx, -1);
 	g_last_pll_freq = 0;
+	return pll_done_khz;
 }
 
 static __nocfi void update_gpu_opp_table(void)
@@ -378,10 +447,13 @@ static __nocfi void update_gpu_opp_table(void)
 
 static int gpu_opp_table_get(char *buf, const struct kernel_param *kp)
 {
+	int len;
+
 	mutex_lock(&oc_lock);
 	update_gpu_opp_table();
+	len = scnprintf(buf, PAGE_SIZE, "%s", gpu_opp_table);
 	mutex_unlock(&oc_lock);
-	return scnprintf(buf, PAGE_SIZE, "%s", gpu_opp_table);
+	return len;
 }
 static const struct kernel_param_ops gpu_opp_table_ops = { .get = gpu_opp_table_get };
 module_param_cb(gpu_opp_table, &gpu_opp_table_ops, NULL, 0444);
@@ -480,6 +552,65 @@ static int lazy_map_hw(void)
 	return g_apmixed_va ? 0 : -ENODEV;
 }
 
+/*
+ * Lock order (documented on purpose): oc_lock -> policy->rwsem / cpufreq
+ * internals. gpu_pll_work_fn() and the kretprobe handlers never take oc_lock,
+ * so cancel_delayed_work_sync() with oc_lock held cannot deadlock. Keep it so:
+ * nothing reachable from the worker or a probe may take oc_lock.
+ */
+
+/*
+ * Resolve everything the GPU path needs and make sure the gpufreq_commit probe
+ * is registered. Called at init and again before every GPU apply, so a gpufreq
+ * module that loaded after this one is still picked up, and an apply can never
+ * report OK while the PLL hook is missing.
+ */
+static __nocfi int gpu_ensure_hooks(void)
+{
+	unsigned long addr;
+	int ret;
+
+	if (!sym_gpufreq_get_working_table) {
+		addr = resolve_ksym("gpufreq_get_working_table");
+		if (addr)
+			sym_gpufreq_get_working_table = (fn_get_wt_t)addr;
+	}
+	if (!sym_gpufreq_get_opp_num) {
+		addr = resolve_ksym("gpufreq_get_opp_num");
+		if (addr)
+			sym_gpufreq_get_opp_num = (fn_get_opp_num_t)addr;
+	}
+	if (!sym_gpufreq_get_signed_table) {
+		addr = resolve_ksym("gpufreq_get_signed_table");
+		if (addr)
+			sym_gpufreq_get_signed_table = (fn_get_wt_t)addr;
+	}
+	if (!sym_mtk_fh_set_rate && sym_kallsyms_lookup_name) {
+		/* Module-qualified: a bare lookup can return a data symbol. */
+		addr = sym_kallsyms_lookup_name("fhctl:mtk_fh_set_rate");
+		if (addr)
+			sym_mtk_fh_set_rate = (fn_mtk_fh_set_rate_t)addr;
+	}
+	if (!sym_gpufreq_get_working_table || !sym_gpufreq_get_opp_num)
+		return -ENODEV;
+	if (!sym_mtk_fh_set_rate)
+		return -ENOSYS;
+
+	if (!g_krp_registered) {
+		memset(&krp_gpufreq_commit, 0, sizeof(krp_gpufreq_commit));
+		krp_gpufreq_commit.kp.symbol_name = "gpufreq_commit";
+		krp_gpufreq_commit.entry_handler  = krp_gpufreq_commit_entry;
+		krp_gpufreq_commit.handler        = krp_gpufreq_commit_ret;
+		krp_gpufreq_commit.data_size      = sizeof(struct gpu_commit_args);
+		krp_gpufreq_commit.maxactive      = 4;
+		ret = register_kretprobe(&krp_gpufreq_commit);
+		if (ret < 0)
+			return ret;
+		g_krp_registered = true;
+	}
+	return 0;
+}
+
 static int gpu_oc_apply_set(const char *val, const struct kernel_param *kpp)
 {
 	int v, ret;
@@ -502,17 +633,30 @@ static int gpu_oc_apply_set(const char *val, const struct kernel_param *kpp)
 	}
 
 	if (gpu_target_khz == 0) {
+		unsigned int pll_khz;
+
 		cancel_delayed_work_sync(&g_gpu_pll_work);
-		gpu_restore_working_table();
 		g_gpu_oc_active = false;
-		snprintf(gpu_oc_result, sizeof(gpu_oc_result), "OK: GPU OC disabled, stock restored");
+		pll_khz = gpu_restore_working_table();
+		if (pll_khz)
+			snprintf(gpu_oc_result, sizeof(gpu_oc_result),
+				 "OK: GPU OC disabled, table stock, PLL reprogrammed to %u kHz", pll_khz);
+		else
+			snprintf(gpu_oc_result, sizeof(gpu_oc_result),
+				 "OK: GPU OC disabled, table stock (PLL follows at the next DVFS commit)");
 		goto out;
 	}
 
-	if (gpu_target_khz < POSDIV_4_MIN_FREQ || gpu_target_khz > POSDIV_2_MAX_FREQ) {
+	if (gpu_target_khz < POSDIV_4_MIN_FREQ || gpu_target_khz > GPU_OC_MAX_KHZ) {
 		snprintf(gpu_oc_result, sizeof(gpu_oc_result),
 			 "FAIL: freq %u out of [%u, %u] KHz",
-			 gpu_target_khz, POSDIV_4_MIN_FREQ, POSDIV_2_MAX_FREQ);
+			 gpu_target_khz, POSDIV_4_MIN_FREQ, GPU_OC_MAX_KHZ);
+		goto out;
+	}
+	ret = gpu_ensure_hooks();
+	if (ret) {
+		snprintf(gpu_oc_result, sizeof(gpu_oc_result),
+			 "FAIL: GPU hooks not ready (%d): need gpufreq symbols, mtk_fh_set_rate and the gpufreq_commit probe", ret);
 		goto out;
 	}
 	if (gpu_target_volt < VGPU_MIN_VOLT || gpu_target_volt > VGPU_MAX_VOLT) {
@@ -599,6 +743,7 @@ struct cpufreq_mtk_mirror {
  */
 #define MAX_CPU_POLICIES 8
 static unsigned int cpu_policy_reps[MAX_CPU_POLICIES];
+static unsigned int cpu_policy_weight[MAX_CPU_POLICIES];
 static unsigned int cpu_policy_count;
 static bool cpu_policy_overflow;
 static bool cpu_policy_discovery_ok;
@@ -640,9 +785,10 @@ static int discover_cpu_policy_representatives(void)
 		cpumask_or(&seen, &seen, policy->related_cpus);
 		rep = cpumask_first(policy->related_cpus);
 		if (rep < nr_cpu_ids && policy->freq_table) {
-			if (cpu_policy_count < MAX_CPU_POLICIES)
+			if (cpu_policy_count < MAX_CPU_POLICIES) {
+				cpu_policy_weight[cpu_policy_count] = cpumask_weight(policy->related_cpus);
 				cpu_policy_reps[cpu_policy_count++] = rep;
-			else
+			} else
 				cpu_policy_overflow = true;
 		}
 		if (rep >= nr_cpu_ids || !policy->freq_table) {
@@ -681,6 +827,22 @@ static int discover_cpu_policy_representatives(void)
 	 * these aliases by cpuinfo.max_freq: firmware may report hardware limits
 	 * there that do not match the active policy OPP table.
 	 */
+	/*
+	 * Order alone is not identity. Little/Big/Prime are only believed when the
+	 * policies also shrink in CPU count (6+2 on MT6789); anything else means
+	 * the policy order is not the cluster order and Apply must not guess.
+	 */
+	{
+		unsigned int k;
+
+		for (k = 1; k < cpu_policy_count; k++) {
+			if (cpu_policy_weight[k] > cpu_policy_weight[k - 1]) {
+				pr_err("oc_mt6789: policy sizes %u then %u CPUs; cluster order unproven, refusing CPU OC\n",
+				       cpu_policy_weight[k - 1], cpu_policy_weight[k]);
+				return -ENODEV;
+			}
+		}
+	}
 	cpu_ll_rep_cpu = cpu_policy_reps[0];
 	cpu_b_rep_cpu = cpu_policy_count >= 2 ?
 		cpu_policy_reps[1] : UINT_MAX;
@@ -701,6 +863,19 @@ static int discover_cpu_policy_representatives(void)
 		cpu_policy_count, cpu_policy_representatives,
 		low_rep, low_max, high_rep, high_max);
 	return 0;
+}
+
+/* cpufreq policies may not exist yet when the module loads; try again on demand. */
+static void cpu_discovery_retry(void)
+{
+	mutex_lock(&oc_lock);
+	if (!cpu_policy_discovery_ok) {
+		cpu_policy_count = 0;
+		cpu_policy_overflow = false;
+		if (discover_cpu_policy_representatives())
+			cpu_policy_discovery_ok = false;
+	}
+	mutex_unlock(&oc_lock);
 }
 
 #define MAX_OC_PERCENT_OVER_STOCK  80
@@ -796,7 +971,7 @@ static const struct kernel_param_ops cpu_prime_volt_ops = {
 	.set = cpu_prime_volt_set,
 	.get = cpu_prime_volt_get,
 };
-static unsigned int cpu_volt_reassert = 1;
+static unsigned int cpu_volt_reassert = 0;
 /* Signed per-chip trim added to the LUT-derived voltage (raw), +-5000 max. */
 static int cpu_volt_offset_raw;
 /*
@@ -828,7 +1003,7 @@ static int cpu_policy_index(unsigned int rep_cpu)
 module_param(cpu_volt_follow, uint, 0644);
 MODULE_PARM_DESC(cpu_volt_follow, "1=derive idx0 LUT voltage above stock; 0=frequency-only unless explicit voltage is set");
 module_param(cpu_volt_write_enable, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_write_enable, "DANGEROUS, default 0: actually write the computed/override voltage into LUT bits 28:12. Confirmed to corrupt CPU LUT row 0 until a full power-off/power-on on at least one device. Leave at 0 unless you know what those bits do on your exact firmware.");
+MODULE_PARM_DESC(cpu_volt_write_enable, "ONE-SHOT: 1 = the next cpu_oc_apply also writes the computed voltage into LUT bits 28:12. The module clears it again after every apply, so it can never become a persistent writer.");
 module_param(cpu_volt_max_delta_raw, uint, 0644);
 MODULE_PARM_DESC(cpu_volt_max_delta_raw, "Maximum LUT voltage increase over stock, raw mV*100; default +200mV");
 module_param(cpu_volt_abs_max_raw, uint, 0644);
@@ -846,7 +1021,7 @@ MODULE_PARM_DESC(cpu_volt_pin_nonlittle, "1=big/prime clusters keep their stock 
 module_param(cpu_volt_offset_raw, int, 0644);
 MODULE_PARM_DESC(cpu_volt_offset_raw, "Per-chip trim added to the LUT-derived idx0 voltage, raw mV*100, clamped to +-5000, never below the stock row voltage; 0=off");
 module_param(cpu_volt_reassert, uint, 0644);
-MODULE_PARM_DESC(cpu_volt_reassert, "1=reassert LUT voltage if EEM/SVS overwrites it; 0=off");
+MODULE_PARM_DESC(cpu_volt_reassert, "Deprecated, default 0. Persistent LUT voltage reassert is disabled (it corrupted the LUT); only honoured if cpu_volt_write_enable is also set by hand.");
 /* Requested CPU minimums are kept independently from cpufreq_policy.
  * Some MTK drivers rebuild policy limits and overwrite policy->min. */
 static unsigned int g_ll_requested_min_khz;
@@ -995,6 +1170,24 @@ static bool oc_qos_ready(void)
 	return sym_freq_qos_update_request && !cpu_guard_force_max;
 }
 
+/* Highest clocks that were ever validated per cluster; enforced here, not
+ * only in the shell scripts, so a direct parameter write cannot exceed them. */
+#define CPU_LITTLE_HARD_MAX_KHZ  2600000U
+#define CPU_BIG_HARD_MAX_KHZ     2500000U
+
+static unsigned int cpu_cap_for(unsigned int rep_cpu, unsigned int stock_khz)
+{
+	unsigned int cap = stock_khz + (stock_khz * MAX_OC_PERCENT_OVER_STOCK) / 100;
+
+	if (cap > MAX_OC_ABSOLUTE_KHZ)
+		cap = MAX_OC_ABSOLUTE_KHZ;
+	if (rep_cpu == cpu_ll_rep_cpu && cap > CPU_LITTLE_HARD_MAX_KHZ)
+		cap = CPU_LITTLE_HARD_MAX_KHZ;
+	else if (rep_cpu == cpu_b_rep_cpu && cap > CPU_BIG_HARD_MAX_KHZ)
+		cap = CPU_BIG_HARD_MAX_KHZ;
+	return cap;
+}
+
 static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 			       unsigned int *orig_khz, unsigned int *orig_volt,
 			       bool *have_orig)
@@ -1005,7 +1198,7 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	unsigned int use_khz, cap_khz, old_max, old_cap, new_volt, override_volt;
 	bool max_at_top;
 	s64 dv = 0;
-	u32 raw;
+	u32 raw, raw_old;
 	int ret, policy_idx;
 
 	policy = cpufreq_cpu_get(rep_cpu);
@@ -1019,6 +1212,13 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	c = (struct cpufreq_mtk_mirror *)policy->driver_data;
 	policy_idx = cpu_policy_index(rep_cpu);
 
+	/* The mirror struct is a layout guess: never write through a NULL base. */
+	if (!c->reg_bases[REG_FREQ_LUT_TABLE] || !c->reg_bases[REG_FREQ_PERF_STATE]) {
+		pr_err("oc_mt6789: cpu%u cpufreq-hw register bases missing; layout mismatch, refusing\n", rep_cpu);
+		cpufreq_cpu_put(policy);
+		return -ENODEV;
+	}
+
 	if (!*have_orig) {
 		*orig_khz = policy->freq_table[0].frequency;
 		raw = readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE]);
@@ -1029,14 +1229,14 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	if (target_khz == 0) {
 		use_khz = *orig_khz;
 	} else {
-		cap_khz = *orig_khz + (*orig_khz * MAX_OC_PERCENT_OVER_STOCK) / 100;
-		if (cap_khz > MAX_OC_ABSOLUTE_KHZ)
-			cap_khz = MAX_OC_ABSOLUTE_KHZ;
-		if (target_khz > cap_khz) {
+		cap_khz = cpu_cap_for(rep_cpu, *orig_khz);
+		/* Never below stock (it would break the OPP order), never above the cap. */
+		if (target_khz < *orig_khz || target_khz > cap_khz) {
 			cpufreq_cpu_put(policy);
 			return -ERANGE;
 		}
-		use_khz = target_khz;
+		/* The LUT stores whole MHz; keep the table and the hardware equal. */
+		use_khz = target_khz - (target_khz % 1000U);
 	}
 
 
@@ -1109,6 +1309,22 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 	}
 
 	raw = readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE]);
+	raw_old = raw;
+	/*
+	 * Row 0 must decode to the frequency the cpufreq table claims. If it does
+	 * not, the mirrored struct points somewhere else (or firmware rewrote the
+	 * LUT) and a blind write could hit the wrong register. Restore (target 0)
+	 * is allowed through: it only ever follows an apply that passed this check.
+	 */
+	if (target_khz &&
+	    (unsigned int)FIELD_GET(LUT_FREQ, raw) * 1000U != policy->freq_table[0].frequency) {
+		pr_err("oc_mt6789: cpu%u LUT row0 reads %u MHz but freq_table[0]=%u kHz; refusing blind MMIO write\n",
+		       rep_cpu, (unsigned int)FIELD_GET(LUT_FREQ, raw),
+		       policy->freq_table[0].frequency);
+		freq_qos_remove_request(&qos_req);
+		cpufreq_cpu_put(policy);
+		return -EIO;
+	}
 	if (cpu_volt_write_enable) {
 		raw = (raw & ~(LUT_FREQ | LUT_VOLT)) |
 		      FIELD_PREP(LUT_FREQ, use_khz / 1000) |
@@ -1126,6 +1342,15 @@ static int patch_cluster_idx0(unsigned int rep_cpu, unsigned int target_khz,
 		raw = (raw & ~LUT_FREQ) | FIELD_PREP(LUT_FREQ, use_khz / 1000);
 	}
 	writel_relaxed(raw, c->reg_bases[REG_FREQ_LUT_TABLE]);
+	if ((unsigned int)FIELD_GET(LUT_FREQ, readl_relaxed(c->reg_bases[REG_FREQ_LUT_TABLE])) !=
+	    use_khz / 1000U) {
+		writel_relaxed(raw_old, c->reg_bases[REG_FREQ_LUT_TABLE]);
+		pr_err("oc_mt6789: cpu%u LUT write did not stick (wanted %u MHz); original word put back\n",
+		       rep_cpu, use_khz / 1000U);
+		freq_qos_remove_request(&qos_req);
+		cpufreq_cpu_put(policy);
+		return -EIO;
+	}
 	if (policy_idx >= 0) {
 		cpu_policy_applied_volt[policy_idx] = new_volt;
 		cpu_policy_voltage_active[policy_idx] =
@@ -1193,10 +1418,8 @@ static int cpu_precheck_target(unsigned int rep_cpu, unsigned int target_khz,
 	}
 	if (!stock)
 		return -ENODATA;
-	cap = stock + (stock * MAX_OC_PERCENT_OVER_STOCK) / 100;
-	if (cap > MAX_OC_ABSOLUTE_KHZ)
-		cap = MAX_OC_ABSOLUTE_KHZ;
-	return target_khz > cap ? -ERANGE : 0;
+	cap = cpu_cap_for(rep_cpu, stock);
+	return (target_khz < stock || target_khz > cap) ? -ERANGE : 0;
 }
 
 static int cpu_oc_apply_set(const char *val, const struct kernel_param *kp)
@@ -1209,15 +1432,19 @@ static int cpu_oc_apply_set(const char *val, const struct kernel_param *kp)
 	if (trigger != 1)
 		return 0;
 
+	if (!cpu_policy_discovery_ok)
+		cpu_discovery_retry();
 	if (!cpu_policy_discovery_ok || !cpu_policy_count || cpu_policy_overflow) {
 		snprintf(cpu_oc_result, sizeof(cpu_oc_result),
 			 "FAIL: CPU policy discovery invalid or exceeds limit");
+		cpu_volt_write_enable = 0;
 		return 0;
 	}
 
 	if (atomic_read(&oc_mt6789_suspended)) {
 		snprintf(cpu_oc_result, sizeof(cpu_oc_result),
 			 "FAIL: device suspending, refused");
+		cpu_volt_write_enable = 0;
 		return 0;
 	}
 
@@ -1329,7 +1556,7 @@ static int cpu_oc_apply_set(const char *val, const struct kernel_param *kp)
 			 ret_ll, ret_b, ret_prime, cpu_volt_max_delta_raw, cpu_volt_abs_max());
 	else if (ret_ll == -ERANGE || ret_b == -ERANGE || ret_prime == -ERANGE)
 		snprintf(cpu_oc_result, sizeof(cpu_oc_result),
-			 "FAIL: target exceeds OC limit (little=%u big=%u prime=%u KHz)",
+			 "FAIL: target outside the allowed range, stock..cap (little=%u big=%u prime=%u KHz)",
 			 cpu_ll_target_khz, cpu_b_target_khz, cpu_prime_target_khz);
 	else if (ret_ll == -ETIMEDOUT || ret_b == -ETIMEDOUT || ret_prime == -ETIMEDOUT)
 		snprintf(cpu_oc_result, sizeof(cpu_oc_result),
@@ -1346,6 +1573,13 @@ static int cpu_oc_apply_set(const char *val, const struct kernel_param *kp)
 			 (cpu_policy_count >= 3) ? (cpu_prime_target_khz ? cpu_prime_target_khz : cpu_policy_orig_khz[2]) : 0,
 			 cpu_policy_count);
 
+	/*
+	 * One-shot: cpu_volt_write_enable only ever covers the apply it was set
+	 * for. Clearing it here (still under oc_lock, so the guardian cannot see
+	 * it set) means a script that dies halfway cannot leave a persistent LUT
+	 * writer behind.
+	 */
+	cpu_volt_write_enable = 0;
 	mutex_unlock(&oc_lock);
 	return 0;
 }
@@ -2476,17 +2710,13 @@ static int __init oc_mt6789_init(void)
 		pr_warn("oc_mt6789: kallsyms_lookup_name not found — GPU PCW change fails safe, and GED sync is unavailable\n");
 	}
 
-	memset(&krp_gpufreq_commit, 0, sizeof(krp_gpufreq_commit));
-	krp_gpufreq_commit.kp.symbol_name = "gpufreq_commit";
-	krp_gpufreq_commit.entry_handler  = krp_gpufreq_commit_entry;
-	krp_gpufreq_commit.handler        = krp_gpufreq_commit_ret;
-	krp_gpufreq_commit.data_size      = sizeof(struct gpu_commit_args);
-	krp_gpufreq_commit.maxactive      = 4;
-	ret = register_kretprobe(&krp_gpufreq_commit);
-	if (ret < 0)
-		pr_warn("oc_mt6789: kretprobe gpufreq_commit failed (%d)\n", ret);
-	else
-		g_krp_registered = true;
+	/*
+	 * Missing symbols or probe are not fatal here: every GPU apply calls
+	 * gpu_ensure_hooks() again and refuses to report OK until they exist.
+	 */
+	ret = gpu_ensure_hooks();
+	if (ret)
+		pr_warn("oc_mt6789: GPU hooks not ready at init (%d); will retry at the first GPU apply\n", ret);
 
 	g_guardian_thread = kthread_run(guardian_thread_fn, NULL, "oc_mt6789_guard");
 	if (IS_ERR(g_guardian_thread)) {
@@ -2564,5 +2794,5 @@ module_exit(oc_mt6789_exit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("Anomali1304, mylove90, f0xs1x-src");
-MODULE_DESCRIPTION("GPU (working_table) + CPU (cpufreq-hw LUT) OC for MT6789 Helio G99 — port for Linux 6.12 (UNTESTED)");
+MODULE_DESCRIPTION("GPU (working_table) + CPU (cpufreq-hw LUT) OC for MT6789 Helio G99, Linux 6.12 (validated on SM-A075F only)");
 MODULE_VERSION(OC_BUILD_ID);

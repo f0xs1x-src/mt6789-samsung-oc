@@ -11,9 +11,10 @@
 #   1 = apply the profile below on every boot, honouring AUTO_GPU / AUTO_CPU
 AUTO_APPLY=0
 
-# Config revision. Bumped when a default changed for safety; an update from an
-# older revision does not carry over CPU_VOLT_AUTO / CPU_BIG_STOCK_VOLT_RAW.
-CONFIG_REV=2
+# Config revision. Revision 5: GPU voltage and CPU one-shot voltage are fixed
+# policy (no switches), the GPU fallback voltage is the worst-case value, and
+# the stats refresh / reassert helpers are off by default.
+CONFIG_REV=5
 
 # ---------------- GPU ----------------
 # Voltage is derived, not a fixed per-clock constant:
@@ -31,18 +32,20 @@ CONFIG_REV=2
 # every chip. 1.7 GHz applied but produced Mali job faults (0x4002) and a GPU
 # reset, so it is not exposed as a preset.
 # Default 1100000 kHz is the lowest preset, just above the 1003000 kHz stock.
-AUTO_GPU=1
+AUTO_GPU=0
 GPU_TARGET_KHZ=1100000
 GPU_VOLT_AUTO=1
 
-# Fallback only. Used if GPU_VOLT_AUTO=0 or the stock anchor is unavailable.
-GPU_TARGET_VOLT=85000
+# Fallback only. Used when the stock anchor is unavailable (e.g. a model whose
+# top OPP is not the A07's). 90000 is the vendor worst-case voltage at 1.1 GHz;
+# apply_oc.sh also raises it per 100 MHz above that.
+GPU_TARGET_VOLT=90000
 
 # 0 = follow the derived voltage. A non-zero value pins vsram explicitly.
 GPU_TARGET_VSRAM=0
 
 # Refuse to expose clocks above the validated ceiling.
-GPU_MAX_KHZ=1600000
+GPU_MAX_KHZ=1650000
 
 # Manual per-chip trim added on top of the derived voltage (raw units, rounded
 # to 625 steps, clamped to -2500..+6250). Raise it (e.g. 625, 1250) if a clock
@@ -53,8 +56,12 @@ GPU_VOLT_OFFSET_RAW=0
 # 1 = after every GPU apply, check the kernel log for new Mali fault/reset
 # lines and fall back to stock if any appear. 0 = never roll back.
 GPU_FAULT_GUARD=1
+# How long (ms) the fault check watches the kernel log after an apply. It only
+# sees faults that show up right away; it does not replace a stress test.
+GPU_FAULT_GUARD_MS=3000
 
-# gpu_auto_volt.sh enforces 80000..100000 raw plus 625-raw rounding.
+# gpu_auto_volt.sh calculates for the exact target kHz, enforces 80000..100000 raw,
+# and rounds voltage upward to the 625-raw PMIC step.
 # 50000..100000 is the vendor driver's absolute range.
 
 # Clock transitions are applied in these steps, never as one large jump.
@@ -73,15 +80,15 @@ GPU_STEP_DELAY_MS=300
 #   voltage field does not drive it. Big stays at or below 2500000.
 #   Big 2800000 is impossible with this prebuilt .ko: its absolute CPU cap is
 #   2704000 kHz, and raising it needs a rebuilt module.
-AUTO_CPU=1
+AUTO_CPU=0
 CPU_LITTLE_TARGET_KHZ=2100000
 CPU_BIG_TARGET_KHZ=2300000
 CPU_LITTLE_MAX_KHZ=2600000
 CPU_BIG_MAX_KHZ=2500000
-# Ceilings that apply while CPU_VOLT_AUTO=0 (frequency-only writes, the default).
+# Ceilings that apply while CPU_VOLT_AUTO=0 (frequency-only writes).
 # 2100000 / 2300000 is the profile that holds a frequency lock on the reference
 # build; going higher without a voltage step is untested on every model.
-# Set CPU_VOLT_AUTO=1 to unlock the ceilings above (experimental).
+# Set CPU_VOLT_AUTO=1 to enable one-shot voltage writes and unlock the ceilings above.
 CPU_NOVOLT_LITTLE_MAX_KHZ=2100000
 CPU_NOVOLT_BIG_MAX_KHZ=2300000
 CPU_STEP_KHZ=100000
@@ -91,7 +98,7 @@ CPU_STEP_DELAY_MS=400
 # its own rows 1 and 3. cpu_volt_follow must be 1 for that calculation.
 CPU_VOLT_FOLLOW=1
 
-# One-shot auto voltage (recommended): every 100 MHz step is applied with the
+# One-shot auto voltage (fixed, always on): every 100 MHz step is applied with the
 # voltage writer on, so the module stores that step's frequency and its derived
 # voltage in the same LUT row 0 update. A large jump therefore never runs on
 # the stock rail. The big cluster is pinned to its stock LUT voltage because
@@ -99,11 +106,9 @@ CPU_VOLT_FOLLOW=1
 # vproc11 825000 -> 912500 under load in testing and survived a 60 s all-core
 # soak. Continuous reassertion is what corrupted the LUT, so the writer is
 # disabled again after each step.
-# DEFAULT 0: only the frequency bits of LUT row 0 are written (same as Samsung's
-# own driver). 1 = experimental: also writes the unverified voltage field, which
-# was only validated on the A07 and is a suspect for rows being rejected by
-# firmware (cluster falling back to 1.9/2.1 GHz).
-CPU_VOLT_AUTO=0
+# The module clears the voltage-write switch itself after every apply, so a
+# persistent LUT writer cannot exist any more. apply_oc.sh forces this to 1.
+CPU_VOLT_AUTO=1
 # 0 = keep the big cluster's own captured stock LUT voltage (recommended, works
 # on every model). A non-zero value is a fixed raw voltage; 77500 is the A07's.
 CPU_BIG_STOCK_VOLT_RAW=0
@@ -118,15 +123,16 @@ CPU_GUARD_FORCE_MAX=0
 # (raw units, clamped to +-5000, never below the stock row voltage). 0 = off.
 CPU_VOLT_OFFSET_RAW=0
 
-# Only used when CPU_VOLT_AUTO=0.
+# Voltage ceilings the module enforces for every one-shot write.
 CPU_VOLT_MAX_DELTA_RAW=20000
 CPU_VOLT_ABS_MAX_RAW=112000
-CPU_VOLT_REASSERT=1
-CPU_STATS_REFRESH=1
-
-# DANGEROUS, default 0. Keeps the guardian thread rewriting bits 28:12 of
-# CPU LUT row 0 for as long as the module is loaded. This configuration
-# corrupted the table in testing and only a full power-off/power-on cleared
-# it. Leave it at 0 and use CPU_VOLT_AUTO=1, which writes once per step and
-# then switches the writer off.
+# Persistent reassert is retired (it corrupted the LUT); keep at 0.
+CPU_VOLT_REASSERT=0
+# Rebuilding the cpufreq stats table can race with the scheduler. Off.
+CPU_STATS_REFRESH=0
+# Restore: 0 = put the clock back and leave the LUT voltage as last written
+# until the next reboot (no extra write to that field); 1 = also write the
+# captured stock voltage back, once.
+CPU_RESTORE_VOLT=0
+# Kept for old configs; apply_oc.sh forces it to 0.
 CPU_VOLT_WRITE_ENABLE=0
