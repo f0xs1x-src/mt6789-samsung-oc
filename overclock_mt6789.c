@@ -767,6 +767,17 @@ MODULE_PARM_DESC(cpu_little_rep_cpu, "Auto-discovered representative CPU# for lo
 MODULE_PARM_DESC(cpu_big_rep_cpu, "Auto-discovered representative CPU# for big policy");
 MODULE_PARM_DESC(cpu_prime_rep_cpu, "Auto-discovered representative CPU# for third (Prime) policy; UINT_MAX when unavailable");
 
+static unsigned int cpu_mask_weight(const struct cpumask *mask)
+{
+	unsigned int cpu, weight = 0;
+
+	for (cpu = 0; cpu < nr_cpu_ids; cpu++) {
+		if (cpumask_test_cpu(cpu, mask))
+			weight++;
+	}
+	return weight;
+}
+
 static int discover_cpu_policy_representatives(void)
 {
 	struct cpufreq_policy *policy;
@@ -786,7 +797,7 @@ static int discover_cpu_policy_representatives(void)
 		rep = cpumask_first(policy->related_cpus);
 		if (rep < nr_cpu_ids && policy->freq_table) {
 			if (cpu_policy_count < MAX_CPU_POLICIES) {
-				cpu_policy_weight[cpu_policy_count] = cpumask_weight(policy->related_cpus);
+				cpu_policy_weight[cpu_policy_count] = cpu_mask_weight(policy->related_cpus);
 				cpu_policy_reps[cpu_policy_count++] = rep;
 			} else
 				cpu_policy_overflow = true;
