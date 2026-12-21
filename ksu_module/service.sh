@@ -108,7 +108,8 @@ repatch_module() {
         $ABI_ARGS \
         --vermagic "$CURRENT_KERNEL" \
         --output "$KO.tmp" \
-        --strict >> "$LOG" 2>&1
+        --strict \
+        --prune-missing >> "$LOG" 2>&1
     rc=$?
 
     if [ "$rc" -eq 0 ] && [ -s "$KO.tmp" ]; then

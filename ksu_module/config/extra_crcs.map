@@ -1,18 +1,11 @@
-# CRC values for symbols that cannot be harvested from the device.
-# Format: one "<symbol> <crc-hex>" pair per line (read by kopatch --extra-crcs).
+# Optional CRC overrides for symbols that no stock vendor .ko on the device
+# references. Format: one "<symbol> <crc-hex>" pair per line.
 #
-# Everything else is harvested on-device from /vendor/lib/modules and
-# /vendor_dlkm/lib/modules. Entries here win over harvested values, so keep
-# this list to symbols that are absent from every stock vendor .ko:
-#   bus_find_device, device_match_name, platform_bus_type
+# Leave this file empty for the shared G99 build. kopatch harvests CRCs from
+# the phone's own stock modules and patches every entry it can verify. With
+# --prune-missing, a non-critical symbol that is missing from the harvest has
+# its module version entry disabled, so the kernel resolves it by name instead
+# of forcing one firmware's CRC onto every phone.
 #
-# The register_kprobe/register_kretprobe/unregister_* pins that used to be here
-# are gone on purpose: they forced the SM-A075F CRCs onto every device and so
-# hid a changed struct kprobe layout. They are harvested from the device now
-# (hperf.ko) and compared against config/critical_syms.map.
-#
-# These values match the SM-A075F kernel (One UI 9, 6.12.69). They cannot be
-# verified on another model; see ALLOW_ABI_DIFF in device_profile.prop.
-bus_find_device 2e26aecb
-device_match_name 416ddd34
-platform_bus_type 17a5a85a
+# Entries here take priority over harvested values. Do not add critical
+# symbols from critical_syms.map here; their CRC must come from the device.

@@ -25,7 +25,7 @@ on:
       kernel_release:
         description: "Exact `uname -r` of the phone (becomes the module vermagic)"
         required: false
-        default: "6.12.69-android16-6-abA075FXXU7DZJ5-4k"
+        default: "6.12.69-android16-6-abA075FXXS7DZK3-4k"
       manifest_branch:
         description: "AOSP kernel manifest branch"
         required: false
@@ -35,7 +35,7 @@ on:
         required: false
         default: "r536225"
       refresh_symvers:
-        description: "Ignore the cached Module.symvers and rebuild vmlinux (slow)"
+        description: "Rebuild vmlinux instead of restoring cached Module.symvers"
         type: boolean
         required: false
         default: false
@@ -43,7 +43,7 @@ on:
 env:
   GKI_MANIFEST_URL: https://android.googlesource.com/kernel/manifest
   GKI_MANIFEST_BRANCH: ${{ inputs.manifest_branch || 'common-android16-6.12' }}
-  KERNEL_RELEASE: ${{ inputs.kernel_release || '6.12.69-android16-6-abA075FXXU7DZJ5-4k' }}
+  KERNEL_RELEASE: ${{ inputs.kernel_release || '6.12.69-android16-6-abA075FXXS7DZK3-4k' }}
   CLANG_VERSION: ${{ inputs.clang_version || 'r536225' }}
   KERNEL_CONFIG: config/mt6789_6.12.69.config
 
@@ -110,6 +110,12 @@ jobs:
           grep -m1 -E '^(VERSION|PATCHLEVEL|SUBLEVEL) ' ~/OSS/common/Makefile || true
           head -5 ~/OSS/common/Makefile
 
+      - name: Record kernel source revision
+        run: |
+          KERNEL_SHA="$(git -C "$HOME/OSS/common" rev-parse HEAD)"
+          echo "Kernel source revision: $KERNEL_SHA"
+          echo "KERNEL_SHA=$KERNEL_SHA" >> "$GITHUB_ENV"
+
       - name: Locate clang prebuilt
         run: |
           CLANG_DIR=$(find "$HOME/OSS/prebuilts" -maxdepth 6 -type d \
@@ -131,27 +137,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/symvers
-          key: symvers-${{ env.GKI_MANIFEST_BRANCH }}-${{ hashFiles('overclock_mt6789/config/*.config', 'overclock_mt6789/config/Module.symvers') }}-v2
-
-      - name: Use bundled Module.symvers (skip the vmlinux build)
-        id: bundled
-        if: ${{ steps.symvers.outputs.cache-hit != 'true' }}
-        run: |
-          if [ -n "${{ inputs.refresh_symvers }}" ]; then
-            echo "refresh_symvers requested; ignoring the bundled map"
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          SRC="$GITHUB_WORKSPACE/overclock_mt6789/config/Module.symvers"
-          if [ -s "$SRC" ]; then
-            mkdir -p ~/symvers
-            cp "$SRC" ~/symvers/Module.symvers
-            echo "found=true" >> "$GITHUB_OUTPUT"
-            echo "bundled map: $(wc -l < ~/symvers/Module.symvers) symbols"
-          else
-            echo "no bundled map; vmlinux will be built"
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
+          key: symvers-${{ env.GKI_MANIFEST_BRANCH }}-${{ env.KERNEL_SHA }}-${{ hashFiles('overclock_mt6789/config/*.config') }}-v1
 
       - name: Configure kernel from the phone's config
         run: |
@@ -161,12 +147,12 @@ jobs:
             --disable RUST --disable TRIM_UNUSED_KSYMS --set-str UNUSED_KSYMS_WHITELIST "" \
             --disable MODULE_SIG --disable MODULE_SIG_FORCE --set-str LOCALVERSION "-4k"
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
-          for k in CONFIG_MODVERSIONS CONFIG_CFI_CLANG CONFIG_GENDWARFKSYMS CONFIG_KPROBES CONFIG_PREEMPT CONFIG_MODULE_UNLOAD; do
+          for k in CONFIG_MODVERSIONS CONFIG_EXTENDED_MODVERSIONS CONFIG_CFI_CLANG CONFIG_GENDWARFKSYMS CONFIG_KPROBES CONFIG_PREEMPT CONFIG_MODULE_UNLOAD; do
             grep -E "^$k=" .config || echo "::warning::$k not enabled after olddefconfig"
           done
 
-      - name: Build vmlinux to obtain Module.symvers (only when no map is available)
-        if: ${{ inputs.refresh_symvers || (steps.symvers.outputs.cache-hit != 'true' && steps.bundled.outputs.found != 'true') }}
+      - name: Build vmlinux to obtain Module.symvers for this kernel revision
+        if: ${{ inputs.refresh_symvers || steps.symvers.outputs.cache-hit != 'true' }}
         run: |
           cd ~/OSS/common
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)" vmlinux

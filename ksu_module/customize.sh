@@ -56,7 +56,8 @@ ABI_ARGS="--critical $MODPATH/config/critical_syms.map"
     $ABI_ARGS \
     --vermagic "$(uname -r)" \
     --output "$MODPATH/oc_mt6789.ko.patched" \
-    --strict || abort "CRC/vermagic patch failed; module was not installed"
+    --strict \
+    --prune-missing || abort "CRC/vermagic patch failed; module was not installed"
 
 mv -f "$MODPATH/oc_mt6789.ko.patched" "$MODPATH/oc_mt6789.ko"
 chmod 0644 "$MODPATH/oc_mt6789.ko"

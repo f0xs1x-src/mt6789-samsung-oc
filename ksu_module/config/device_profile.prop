@@ -14,12 +14,13 @@ EXPECTED_MODEL="SM-A075*"
 #               SM-A245* (A24 4G).
 #
 # Nothing is assumed about those kernels at runtime: service.sh runs
-# bin/kopatch --strict, which re-harvests every symbol CRC from the device's
-# own stock .ko files and refuses to install the module if even one symbol is
-# missing. It also compares the CRC of the struct-sensitive symbols listed in
-# config/critical_syms.map with the one this build was compiled against and
-# refuses if they differ (the kernel ABI moved). So an incompatible build
-# simply does not load - it does not load half-patched. Per-device differences that still matter: DVFS tables/OPP
+# bin/kopatch --strict --prune-missing, which re-harvests symbol CRCs from the
+# device's own stock .ko files and patches the module. Non-critical symbols
+# that no stock module references have their version check disabled so they do
+# not pin one firmware's CRC across the family. The struct-sensitive symbols in
+# config/critical_syms.map (including module_layout) must match the CRC this
+# build was compiled against; if they differ the ABI moved and the install/load
+# is refused instead of loading half-patched. Per-device differences that still matter: DVFS tables/OPP
 # counts (discovered at runtime), thermal policy, and the hardcoded voltage
 # fallbacks (GPU_TARGET_VOLT) in config/config.prop.
 # Leave this empty to restrict the module to the A07 4G.

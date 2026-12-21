@@ -23,7 +23,7 @@ Usage, defaults and limits are in the top-level `README.md`.
 | `bin/` | kopatch C sources and Makefile (build only, not shipped in the zip) |
 | `config/config.prop` | Clocks, voltage options, boot behaviour |
 | `config/device_profile.prop` | Allowed models and One UI major |
-| `config/extra_crcs.map` | CRC overrides for symbols the phone cannot provide |
+| `config/extra_crcs.map` | Optional per-firmware CRC overrides; empty for the shared G99 build |
 | `webroot/` | The WebUI |
 
 ## Install
@@ -33,8 +33,10 @@ Usage, defaults and limits are in the top-level `README.md`.
 1. Checks the model (`SM-A075*`, plus the A15/A16/A17/A24 4G globs in
    `EXPECTED_MODELS`) and One UI major (`9`).
 2. Runs `system/bin/kopatch` on the bundled `.ko`, with CRCs read from
-   `/vendor/lib/modules` and `/vendor_dlkm/lib/modules`, and
-   `config/extra_crcs.map` taking priority.
+   `/vendor/lib/modules` and `/vendor_dlkm/lib/modules`. Optional entries in
+   `config/extra_crcs.map` take priority. Non-critical symbols absent from
+   every stock module have their version entry disabled; struct-sensitive
+   symbols in `config/critical_syms.map` must match or install is refused.
 3. Rewrites `vermagic` to the running `uname -r`.
 4. Saves the patched file in the module folder and records the kernel in
    `flashed_kernel`.

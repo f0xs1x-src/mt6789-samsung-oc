@@ -243,6 +243,11 @@ static bool patch_vermagic_buffer(uint8_t *buf, size_t file_size, const char *ne
     return true;
 }
 
+static void disable_version_name(char *name) {
+    if (name[0] != '\0')
+        name[0] = '\001';
+}
+
 int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable *critical) {
     size_t file_size = 0;
     uint8_t *buf = read_entire_file(cfg->input, &file_size);
@@ -252,6 +257,7 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
     }
 
     int changed = 0;
+    int skipped = 0;
     int missing = 0;
     int abi_bad = 0;
 
@@ -266,12 +272,20 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
 
             uint32_t old_crc = read_le32(entry);
             uint32_t new_crc = 0;
+            uint32_t dummy = 0;
+            bool is_critical = critical && crc_table_get(critical, name, &dummy);
             if (!crc_table_get(table, name, &new_crc)) {
-                fprintf(stderr, "missing CRC: %s\n", name);
-                missing++;
+                if (is_critical || !cfg->prune_missing) {
+                    fprintf(stderr, "%s: %s\n",
+                            is_critical ? "missing critical CRC" : "missing CRC", name);
+                    missing++;
+                } else {
+                    fprintf(stderr, "skipping unverified CRC: %s\n", name);
+                    disable_version_name((char *)(entry + 8));
+                    skipped++;
+                }
             } else if (old_crc != new_crc) {
-                uint32_t dummy;
-                if (critical && crc_table_get(critical, name, &dummy)) {
+                if (is_critical) {
                     fprintf(stderr, "ABI MISMATCH: %s built against %08x, device has %08x\n",
                             name, old_crc, new_crc);
                     abi_bad++;
@@ -301,12 +315,20 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
                 uint8_t *crc_ptr = ext_crcs.data + (idx * 4);
                 uint32_t old_crc = read_le32(crc_ptr);
                 uint32_t new_crc = 0;
+                uint32_t dummy = 0;
+                bool is_critical = critical && crc_table_get(critical, sym, &dummy);
                 if (!crc_table_get(table, sym, &new_crc)) {
-                    fprintf(stderr, "missing CRC: %s\n", sym);
-                    missing++;
+                    if (is_critical || !cfg->prune_missing) {
+                        fprintf(stderr, "%s: %s\n",
+                                is_critical ? "missing critical CRC" : "missing CRC", sym);
+                        missing++;
+                    } else {
+                        fprintf(stderr, "skipping unverified CRC: %s\n", sym);
+                        disable_version_name((char *)sym);
+                        skipped++;
+                    }
                 } else if (old_crc != new_crc) {
-                    uint32_t dummy;
-                    if (critical && crc_table_get(critical, sym, &dummy)) {
+                    if (is_critical) {
                         fprintf(stderr, "ABI MISMATCH: %s built against %08x, device has %08x\n",
                                 sym, old_crc, new_crc);
                         abi_bad++;
@@ -320,15 +342,17 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
         }
     }
 
-    printf("patched %d CRC entries; missing %d; abi-mismatch %d\n", changed, missing, abi_bad);
+    printf("patched %d CRC entries; skipped %d; missing %d; abi-mismatch %d\n",
+           changed, skipped, missing, abi_bad);
     if (abi_bad > 0 && !cfg->allow_abi_diff) {
         fprintf(stderr, "refusing: %d struct-sensitive symbol(s) changed CRC between the build kernel and this one.\n"
-                        "The module would run against a different kernel ABI. Rebuild it against this kernel,\n"
-                        "or set ALLOW_ABI_DIFF=1 in config/device_profile.prop if you accept that risk.\n", abi_bad);
+                        "The module would run against a different kernel ABI. Rebuild it with Module.symvers\n"
+                        "generated from this kernel's source, or set ALLOW_ABI_DIFF=1 in config/device_profile.prop\n"
+                        "if you accept that risk.\n", abi_bad);
         free(buf);
         return 5;
     }
-    if (missing > 0 && cfg->strict) {
+    if (missing > 0 && (cfg->strict || cfg->prune_missing)) {
         fprintf(stderr, "strict mode: refusing to accept missing CRCs\n");
         free(buf);
         return 2;
