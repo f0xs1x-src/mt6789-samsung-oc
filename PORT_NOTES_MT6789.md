@@ -44,10 +44,13 @@ tidak otomatis sama.
    symbol non-critical yang tidak ditemukan di `.ko` stock mana pun versinya
    dinonaktifkan sehingga kernel resolve by name, bukan dipaksa memakai CRC
    satu firmware untuk semua HP.
-5. **Gagal-tertutup untuk ABI struct.** `--strict` menolak kalau symbol di
-   `critical_syms.map` (termasuk `module_layout`) hilang atau CRC-nya beda
-   dengan CRC hasil compile. Build harus memakai `Module.symvers` dari source
-   tree yang sama dengan `.ko`.
+5. **Gagal-tertutup hanya bila symbol critical tidak ditemukan.** `--strict`
+   menolak kalau symbol di `critical_syms.map` (termasuk `module_layout`) tidak
+   ada di hasil harvest `.ko` stock. CRC hasil compile tidak dibandingkan; yang
+   ditulis selalu CRC dari HP. `config/Module.symvers` hanya tabel symbol untuk
+   modpost agar bagian versi terbentuk, bukan nilai yang harus cocok dengan
+   firmware tertentu. Varian paket per-device dari UltraLemon (A15/A16/A17/A24)
+   hanya berbeda di gate model dan sudah digabung ke satu `EXPECTED_MODELS`.
 
 ## Yang tetap beda per device
 

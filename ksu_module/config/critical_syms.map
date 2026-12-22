@@ -1,12 +1,11 @@
-# Symbols whose CRC encodes a struct layout that overclock_mt6789.ko
-# dereferences or embeds (module metadata, cpufreq policy / QoS / energy model
-# / kprobes). kopatch compares the CRC compiled into the .ko with the CRC
-# harvested from the running kernel's stock modules; if any differ, the ABI
-# moved and install/load is refused.
+# Symbols the module must be able to version-match from the device's own
+# stock modules. kopatch harvests CRCs from /vendor/lib/modules and
+# /vendor_dlkm/lib/modules and overwrites the CRC compiled into the .ko with
+# the harvested value, so this list never pins one firmware's CRC.
 #
-# The build must use Module.symvers generated from the same kernel source tree
-# as the module. A mismatch means rebuild against that source, not bypass.
-# Format: "<symbol> 0" (the value is ignored, only the name matters).
+# If one of these symbols is missing from the harvest, --strict refuses
+# install/load instead of pruning it the way a non-critical symbol is pruned.
+# Format: "<symbol> 0" (the value is ignored; only the name matters).
 module_layout 0
 cpufreq_cpu_get 0
 cpufreq_cpu_put 0

@@ -33,10 +33,12 @@ Usage, defaults and limits are in the top-level `README.md`.
 1. Checks the model (`SM-A075*`, plus the A15/A16/A17/A24 4G globs in
    `EXPECTED_MODELS`) and One UI major (`9`).
 2. Runs `system/bin/kopatch` on the bundled `.ko`, with CRCs read from
-   `/vendor/lib/modules` and `/vendor_dlkm/lib/modules`. Optional entries in
-   `config/extra_crcs.map` take priority. Non-critical symbols absent from
-   every stock module have their version entry disabled; struct-sensitive
-   symbols in `config/critical_syms.map` must match or install is refused.
+   `/vendor/lib/modules` and `/vendor_dlkm/lib/modules`. The CRC values
+   compiled into the `.ko` are replaced, not compared against the device.
+   Optional entries in `config/extra_crcs.map` take priority. Non-critical
+   symbols absent from every stock module have their version entry disabled;
+   critical symbols in `config/critical_syms.map` must be found in the device
+   harvest or install is refused.
 3. Rewrites `vermagic` to the running `uname -r`.
 4. Saves the patched file in the module folder and records the kernel in
    `flashed_kernel`.
@@ -71,17 +73,17 @@ Apply into a no-op.
 To change what the check accepts, edit `config/device_profile.prop`:
 
 ```sh
-EXPECTED_MODEL="SM-A075*"
-EXPECTED_MODELS="SM-A155* SM-A165* SM-A175* SM-A245*"
+EXPECTED_MODELS="SM-A075* SM-A155* SM-A165* SM-A175* SM-A245*"
 EXPECTED_ONEUI_MAJOR="9"
 REQUIRE_ONEUI=1
 ```
 
-Empty `EXPECTED_MODELS` restricts the module to the A07 4G again.
+Edit `EXPECTED_MODELS` to restrict the module (for example to `SM-A075*`);
+an empty list rejects every model.
 
-These four values exist only in `device_profile.prop`; `customize.sh` and `service.sh`
+These values exist only in `device_profile.prop`; `customize.sh` and `service.sh`
 share one check (`oc_check_target` in `scripts/oc_lib.sh`) and keep no defaults of their own.
-If the profile file is missing or has no `EXPECTED_MODEL`, the device is rejected.
+If the profile file is missing or has no `EXPECTED_MODELS`, the device is rejected.
 
 ## Boot
 
@@ -117,7 +119,7 @@ works with boot apply off.
 
 ## Notes
 
-The module is force-loaded with rewritten symbol CRCs. A matching CRC does not
+The module is force-loaded with rewritten symbol CRCs. A patched CRC does not
 prove that kernel struct layouts match, so a different kernel build can crash or
 misbehave. Keep a way to recover, and delete `state/boot_attempts` to retry after the
 bootloop guard has stopped.

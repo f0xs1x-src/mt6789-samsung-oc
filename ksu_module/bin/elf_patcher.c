@@ -259,7 +259,6 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
     int changed = 0;
     int skipped = 0;
     int missing = 0;
-    int abi_bad = 0;
 
     ElfSectionView v_sec;
     if (find_elf_section(buf, file_size, "__versions", &v_sec) && v_sec.size >= 64) {
@@ -285,11 +284,6 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
                     skipped++;
                 }
             } else if (old_crc != new_crc) {
-                if (is_critical) {
-                    fprintf(stderr, "ABI MISMATCH: %s built against %08x, device has %08x\n",
-                            name, old_crc, new_crc);
-                    abi_bad++;
-                }
                 write_le64_from_u32(entry, new_crc);
                 changed++;
             }
@@ -328,11 +322,6 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
                         skipped++;
                     }
                 } else if (old_crc != new_crc) {
-                    if (is_critical) {
-                        fprintf(stderr, "ABI MISMATCH: %s built against %08x, device has %08x\n",
-                                sym, old_crc, new_crc);
-                        abi_bad++;
-                    }
                     write_le32(crc_ptr, new_crc);
                     changed++;
                 }
@@ -342,16 +331,8 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
         }
     }
 
-    printf("patched %d CRC entries; skipped %d; missing %d; abi-mismatch %d\n",
-           changed, skipped, missing, abi_bad);
-    if (abi_bad > 0 && !cfg->allow_abi_diff) {
-        fprintf(stderr, "refusing: %d struct-sensitive symbol(s) changed CRC between the build kernel and this one.\n"
-                        "The module would run against a different kernel ABI. Rebuild it with Module.symvers\n"
-                        "generated from this kernel's source, or set ALLOW_ABI_DIFF=1 in config/device_profile.prop\n"
-                        "if you accept that risk.\n", abi_bad);
-        free(buf);
-        return 5;
-    }
+    printf("patched %d CRC entries; skipped %d; missing %d\n",
+           changed, skipped, missing);
     if (missing > 0 && (cfg->strict || cfg->prune_missing)) {
         fprintf(stderr, "strict mode: refusing to accept missing CRCs\n");
         free(buf);

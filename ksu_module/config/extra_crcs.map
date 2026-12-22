@@ -7,5 +7,6 @@
 # its module version entry disabled, so the kernel resolves it by name instead
 # of forcing one firmware's CRC onto every phone.
 #
-# Entries here take priority over harvested values. Do not add critical
-# symbols from critical_syms.map here; their CRC must come from the device.
+# Entries here take priority over harvested values. Only use this for a
+# specific firmware's optional override; critical symbols are never required
+# to match a compiled-in CRC.

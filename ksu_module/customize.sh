@@ -47,13 +47,12 @@ ui_print "- One UI: $(getprop_first ro.build.version.oneui.release ro.build.vers
 ui_print "- Kernel: $(uname -r)"
 ui_print "- Harvesting CRCs from device modules"
 
-ABI_ARGS="--critical $MODPATH/config/critical_syms.map"
-[ "${ALLOW_ABI_DIFF:-0}" = "1" ] && ABI_ARGS="$ABI_ARGS --allow-abi-diff"
+CRIT_ARGS="--critical $MODPATH/config/critical_syms.map"
 "$OC_KOPATCH" patch "$MODPATH/oc_mt6789.ko" \
     --module-dir /vendor/lib/modules \
     --module-dir /vendor_dlkm/lib/modules \
     --extra-crcs "$MODPATH/config/extra_crcs.map" \
-    $ABI_ARGS \
+    $CRIT_ARGS \
     --vermagic "$(uname -r)" \
     --output "$MODPATH/oc_mt6789.ko.patched" \
     --strict \

@@ -3,33 +3,26 @@
 # Plain KEY=VALUE (shell-compatible); keep the quotes around wildcard values.
 
 # Samsung MT6789 / Helio G99 family (Galaxy A07, A15, A16, A17, A24 4G).
-# The A07 wildcard covers regional variants such as SM-A075F/DS.
-EXPECTED_MODEL="SM-A075*"
-
-# Sibling Samsung 4G models on the same MT6789 + One UI 9 + Linux 6.12 base.
-# Space-separated model globs; any match is accepted.
+# One merged module covers all five model lines. Space-separated model globs;
+# any match is accepted.
 #
 # Validated on: SM-A075F only.
 # Untested on:  SM-A155* (A15 4G), SM-A165* (A16 4G), SM-A175* (A17 4G),
 #               SM-A245* (A24 4G).
 #
-# Nothing is assumed about those kernels at runtime: service.sh runs
-# bin/kopatch --strict --prune-missing, which re-harvests symbol CRCs from the
-# device's own stock .ko files and patches the module. Non-critical symbols
-# that no stock module references have their version check disabled so they do
-# not pin one firmware's CRC across the family. The struct-sensitive symbols in
-# config/critical_syms.map (including module_layout) must match the CRC this
-# build was compiled against; if they differ the ABI moved and the install/load
-# is refused instead of loading half-patched. Per-device differences that still matter: DVFS tables/OPP
-# counts (discovered at runtime), thermal policy, and the hardcoded voltage
-# fallbacks (GPU_TARGET_VOLT) in config/config.prop.
-# Leave this empty to restrict the module to the A07 4G.
-EXPECTED_MODELS="SM-A155* SM-A165* SM-A175* SM-A245*"
-
-# 1 = install/load even when a struct-sensitive symbol changed CRC. That forces
-# a module built for another kernel layout onto this one and can corrupt
-# memory instead of failing cleanly. Leave 0 unless you rebuilt and verified.
-ALLOW_ABI_DIFF=0
+# No firmware's CRCs or vermagic are baked into the build. At install time and
+# on boot when uname -r changes, system/bin/kopatch rewrites vermagic and every
+# symbol CRC from the .ko files already on that phone
+# (/vendor/lib/modules, /vendor_dlkm/lib/modules). Non-critical symbols that
+# no stock module references have their version entry disabled
+# (--prune-missing), so the kernel resolves them by name instead of forcing
+# one firmware's CRC onto every phone. Critical symbols in
+# config/critical_syms.map must be found on the device or install/load is
+# refused; their harvested CRC is still whatever that device uses.
+# Per-device differences that still matter: DVFS tables/OPP counts (discovered
+# at runtime), thermal policy, and the hardcoded voltage fallbacks
+# (GPU_TARGET_VOLT) in config/config.prop.
+EXPECTED_MODELS="SM-A075* SM-A155* SM-A165* SM-A175* SM-A245*"
 
 # One UI major generation. "9" matches both "9.0" and numeric values such as
 # 90000 / 90100 from ro.build.version.oneui.

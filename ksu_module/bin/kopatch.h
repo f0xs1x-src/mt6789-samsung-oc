@@ -21,7 +21,6 @@ typedef struct {
     bool no_vermagic;
     bool strict;
     const char *critical_map;
-    bool allow_abi_diff;
     bool prune_missing;
 } PatchConfig;
 

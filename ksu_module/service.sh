@@ -28,8 +28,7 @@ oc_load_profile "$DEVICE_PROFILE" || exit 0
 
 
 PENDING="$OC_STATE_DIR/apply_pending"
-ABI_ARGS="--critical $MODDIR/config/critical_syms.map"
-[ "${ALLOW_ABI_DIFF:-0}" = "1" ] && ABI_ARGS="$ABI_ARGS --allow-abi-diff"
+CRIT_ARGS="--critical $MODDIR/config/critical_syms.map"
 apply_profile() {
     if [ -f "$MODDIR/scripts/apply_oc.sh" ]; then
         if grep -q '^AUTO_APPLY=1' "$CONFIG" 2>/dev/null; then
@@ -105,7 +104,7 @@ repatch_module() {
         --module-dir /vendor/lib/modules \
         --module-dir /vendor_dlkm/lib/modules \
         --extra-crcs "$EXTRA_CRCS" \
-        $ABI_ARGS \
+        $CRIT_ARGS \
         --vermagic "$CURRENT_KERNEL" \
         --output "$KO.tmp" \
         --strict \

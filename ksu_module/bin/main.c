@@ -9,7 +9,7 @@ static void print_usage(void) {
             "usage: kopatch patch INPUT.ko -o OUTPUT.ko "
             "[--crc-map F] [--module-dir D] [--extra-crcs F] "
             "[--vermagic R] [--no-vermagic] [--strict] "
-            "[--critical F] [--allow-abi-diff] [--prune-missing]\n"
+            "[--critical F] [--prune-missing]\n"
             "       kopatch info FILE.ko [KEY]\n");
 }
 
@@ -48,8 +48,6 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--critical") == 0) {
             if (++i >= argc) { print_usage(); return 1; }
             cfg.critical_map = argv[i];
-        } else if (strcmp(argv[i], "--allow-abi-diff") == 0) {
-            cfg.allow_abi_diff = true;
         } else if (strcmp(argv[i], "--prune-missing") == 0) {
             cfg.prune_missing = true;
         } else if (argv[i][0] == '-') {

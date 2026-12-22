@@ -97,8 +97,8 @@ oc_load_profile() {
 }
 
 oc_check_target() {
-    if [ -z "$EXPECTED_MODEL$EXPECTED_MODELS" ]; then
-        oc_say "device_profile.prop sets no EXPECTED_MODEL"
+    if [ -z "$EXPECTED_MODELS" ]; then
+        oc_say "device_profile.prop sets no EXPECTED_MODELS"
         return 1
     fi
     MODEL="$(getprop_first ro.product.model ro.vendor.product.model ro.product.system.model)"
@@ -107,7 +107,7 @@ oc_check_target() {
         return 1
     fi
     _model_ok=0
-    for _pat in $EXPECTED_MODELS $EXPECTED_MODEL; do
+    for _pat in $EXPECTED_MODELS; do
         case "$MODEL" in
             $_pat) _model_ok=1; break ;;
         esac
