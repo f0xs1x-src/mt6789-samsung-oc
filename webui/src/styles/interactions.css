@@ -1,0 +1,15 @@
+button, [role="button"], .card.hero {
+  -webkit-tap-highlight-color: rgba(0,0,0,0) !important;
+  tap-highlight-color: transparent;
+}
+button:active, [role="button"]:active, .card.hero:active {
+  -webkit-tap-highlight-color: rgba(0,0,0,0) !important;
+  background-image: none !important;
+  filter: none !important;
+}
+button::before, button::after {
+  -webkit-tap-highlight-color: transparent;
+}
+.tg::before {
+  -webkit-tap-highlight-color: transparent;
+}

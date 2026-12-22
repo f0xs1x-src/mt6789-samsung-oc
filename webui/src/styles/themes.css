@@ -1,0 +1,90 @@
+:root {
+  --radius-xl: 28px;
+  --radius-lg: 22px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+  --radius-pill: 999px;
+  --ease-standard: cubic-bezier(0.2, 0.9, 0.2, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.32, 1.28, 0.38, 1);
+  --topbar-h: calc(74px + env(safe-area-inset-top, 0px));
+  --seed-h: 175;
+  --seed-s: 52%;
+}
+
+[data-accent="teal"]   { --seed-h: 175; --seed-s: 52%; }
+[data-accent="blue"]   { --seed-h: 215; --seed-s: 70%; }
+[data-accent="purple"] { --seed-h: 268; --seed-s: 58%; }
+[data-accent="amber"]  { --seed-h: 34;  --seed-s: 78%; }
+[data-accent="rose"]   { --seed-h: 342; --seed-s: 68%; }
+
+:root, [data-theme="light"] {
+  --bg: hsl(var(--seed-h), 24%, 96%);
+  --surf: hsl(var(--seed-h), 20%, 100%);
+  --surf-var: hsl(var(--seed-h), 18%, 92%);
+  --surf-high: hsl(var(--seed-h), 18%, 88%);
+  --tx: hsl(var(--seed-h), 20%, 11%);
+  --tx-sub: hsl(var(--seed-h), 10%, 38%);
+  --line: hsl(var(--seed-h), 14%, 84%);
+  --pri: hsl(var(--seed-h), var(--seed-s), 36%);
+  --on-pri: #ffffff;
+  --pri-cnt: hsl(var(--seed-h), 55%, 88%);
+  --on-pri-cnt: hsl(var(--seed-h), 60%, 16%);
+  --cpu: var(--pri);
+  --cpu-cnt: var(--pri-cnt);
+  --on-cpu-cnt: var(--on-pri-cnt);
+  --ok: #1b6e3a;
+  --ok-cnt: #c7f0d3;
+  --danger: #b3261e;
+  --danger-cnt: #f9dedc;
+  --on-danger-cnt: #410e0b;
+  --shadow: 0 2px 10px rgba(0,0,0,0.04);
+}
+
+[data-theme="dark"] {
+  --bg: hsl(var(--seed-h), 18%, 7%);
+  --surf: hsl(var(--seed-h), 14%, 11%);
+  --surf-var: hsl(var(--seed-h), 14%, 15%);
+  --surf-high: hsl(var(--seed-h), 14%, 19%);
+  --tx: hsl(var(--seed-h), 16%, 93%);
+  --tx-sub: hsl(var(--seed-h), 10%, 64%);
+  --line: hsl(var(--seed-h), 12%, 22%);
+  --pri: hsl(var(--seed-h), calc(var(--seed-s) + 6%), 68%);
+  --on-pri: hsl(var(--seed-h), 60%, 12%);
+  --pri-cnt: hsl(var(--seed-h), 38%, 22%);
+  --on-pri-cnt: hsl(var(--seed-h), 60%, 88%);
+  --cpu: var(--pri);
+  --cpu-cnt: var(--pri-cnt);
+  --on-cpu-cnt: var(--on-pri-cnt);
+  --ok: #78dc98;
+  --ok-cnt: #173a24;
+  --danger: #f2b8b5;
+  --danger-cnt: #5c1c18;
+  --on-danger-cnt: #f9dedc;
+  --shadow: 0 4px 16px rgba(0,0,0,0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    --bg: hsl(var(--seed-h), 18%, 7%);
+    --surf: hsl(var(--seed-h), 14%, 11%);
+    --surf-var: hsl(var(--seed-h), 14%, 15%);
+    --surf-high: hsl(var(--seed-h), 14%, 19%);
+    --tx: hsl(var(--seed-h), 16%, 93%);
+    --tx-sub: hsl(var(--seed-h), 10%, 64%);
+    --line: hsl(var(--seed-h), 12%, 22%);
+    --pri: hsl(var(--seed-h), calc(var(--seed-s) + 6%), 68%);
+    --on-pri: hsl(var(--seed-h), 60%, 12%);
+    --pri-cnt: hsl(var(--seed-h), 38%, 22%);
+    --on-pri-cnt: hsl(var(--seed-h), 60%, 88%);
+    --cpu: var(--pri);
+    --cpu-cnt: var(--pri-cnt);
+    --on-cpu-cnt: var(--on-pri-cnt);
+    --ok: #78dc98;
+    --ok-cnt: #173a24;
+    --danger: #f2b8b5;
+    --danger-cnt: #5c1c18;
+    --on-danger-cnt: #f9dedc;
+    --shadow: 0 4px 16px rgba(0,0,0,0.28);
+  }
+}
