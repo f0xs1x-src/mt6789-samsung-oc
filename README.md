@@ -238,7 +238,10 @@ CFI settings as the phone. The easy way is the GitHub Actions workflow: run
 as `kernel_release`. It syncs the GKI `common-android16-6.12-2026-03` tree
 (Linux 6.12.69), configures it from `config/mt6789_6.12.69.config` (the A07
 unit's `/proc/config.gz`, used as the shared base), builds the module and the
-`kopatch` tool, and uploads the flashable zip as an artifact.
+`kopatch` tool, and uploads the flashable zip as an artifact. It also builds
+the WebUI from `webui/` (Preact + TypeScript + Vite) and copies `webui/dist`
+into the module's `webroot/`. The Manrope and Roboto Mono fonts are bundled as
+local WOFF2 assets, so the WebUI needs no network access.
 
 The build does not run a vmlinux build and does not pin CRCs to one firmware.
 `config/Module.symvers` is the module's imported-symbol table: it lets modpost
@@ -259,8 +262,10 @@ make check-clang KDIR=~/OSS/common WORKSPACE=~/OSS
 `KDIR` must be a configured, prepared kernel tree whose `Module.symvers` covers
 the symbols listed in `config/Module.symvers`, and `CONFIG_KALLSYMS_ALL=y` is
 required. The zip is `ksu_module/` plus the built module renamed to
-`oc_mt6789.ko`. More detail is in `ksu_module/README.md`, and the per-device test
-data is in `PORT_NOTES_MT6789.md`.
+`oc_mt6789.ko`, with `webroot/` populated from `webui/dist` (build it with
+`npm install && npm run build` inside `webui/`). More detail is in
+`ksu_module/README.md`, and the per-device test data is in
+`PORT_NOTES_MT6789.md`.
 
 ## Source and license
 

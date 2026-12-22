@@ -24,7 +24,7 @@ Usage, defaults and limits are in the top-level `README.md`.
 | `config/config.prop` | Clocks, voltage options, boot behaviour |
 | `config/device_profile.prop` | Allowed models and One UI major |
 | `config/extra_crcs.map` | Optional per-firmware CRC overrides; empty for the shared G99 build |
-| `webroot/` | The WebUI |
+| `webroot/` | WebUI files, generated in CI from `webui/` (Preact + TypeScript + Vite, local offline fonts) |
 
 ## Install
 
