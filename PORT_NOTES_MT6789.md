@@ -62,8 +62,9 @@ tidak otomatis sama.
   signed vs tabel working chip itu, jadi hasilnya mengikuti silicon. Yang masih
   hardcode adalah `CPU_BIG_STOCK_VOLT_RAW=77500` dan `GPU_TARGET_VOLT` (fallback
   kalau anchor tidak ada) — keduanya angka A07.
-- **`extra_crcs.map`.** Kosong untuk build bersama. Isinya hanya override
-  opsional khusus firmware; symbol critical tidak boleh di-override di sini.
+- **`extra_crcs.map`.** Kosong untuk build bersama. Isinya hanya fallback
+  opsional untuk symbol yang tidak ditemukan di harvest; nilai harvest selalu
+  menang, dan symbol critical wajib berasal dari harvest device, bukan file ini.
 - **EM/power table dan thermal policy.** `patch_em_table()` hanya mengubah
   `frequency` state teratas, bukan `power`/`cost`, dan tabel itu tidak direstore
   saat unload. Perilaku throttling tiap device tetap ditentukan firmware.

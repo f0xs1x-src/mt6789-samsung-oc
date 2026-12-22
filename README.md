@@ -15,7 +15,7 @@ on `A075FXXU7DZJ5`; regional variants (`SM-A075*`) pass the install check.
 | `SM-A075*` | Galaxy A07 4G | tested (development unit) |
 | `SM-A155*` | Galaxy A15 4G | untested |
 | `SM-A165*` | Galaxy A16 4G | untested |
-| `SM-A175*` | Galaxy A17 4G | tested   |
+| `SM-A175*` | Galaxy A17 4G | untested |
 | `SM-A245*` | Galaxy A24 4G | untested |
 
 One build covers all of them, for three reasons:
@@ -34,7 +34,9 @@ One build covers all of them, for three reasons:
   kernel resolves them by name instead of forcing one firmware's CRC onto
   every phone. The symbols in `config/critical_syms.map` (including
   `module_layout`) must be present in the device harvest; if one is missing,
-  `--strict` refuses install/load instead of pruning it.
+  `--strict` refuses install/load instead of pruning it. Values harvested from
+  the device always win over `config/extra_crcs.map`, and that map cannot
+  satisfy or override a critical symbol.
 
 What is *not* shared: DVFS tables and OPP counts, AVS/voltage offsets, EM/power
 tables and the thermal policy. OPP tables are read at runtime, but the voltage

@@ -74,6 +74,12 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    CrcTable harvest;
+    crc_table_init(&harvest);
+    for (int i = 0; i < cfg.module_dir_count; i++) {
+        harvest_directory(&harvest, cfg.module_dirs[i]);
+    }
+
     CrcTable table;
     crc_table_init(&table);
 
@@ -81,21 +87,22 @@ int main(int argc, char **argv) {
         crc_table_load_map(&table, cfg.crc_maps[i]);
     }
 
-    for (int i = 0; i < cfg.module_dir_count; i++) {
-        harvest_directory(&table, cfg.module_dirs[i]);
-    }
-
     for (int i = 0; i < cfg.extra_crc_count; i++) {
         crc_table_load_map(&table, cfg.extra_crcs[i]);
     }
+
+    // Harvested values always win for non-critical symbols. Critical symbols
+    // are looked up in the harvest table only, so no map can pin them.
+    crc_table_merge(&table, &harvest);
 
     CrcTable critical;
     crc_table_init(&critical);
     if (cfg.critical_map)
         crc_table_load_map(&critical, cfg.critical_map);
 
-    int rc = patch_ko_file(&cfg, &table, cfg.critical_map ? &critical : NULL);
+    int rc = patch_ko_file(&cfg, &table, cfg.critical_map ? &critical : NULL, &harvest);
     crc_table_free(&critical);
     crc_table_free(&table);
+    crc_table_free(&harvest);
     return rc;
 }

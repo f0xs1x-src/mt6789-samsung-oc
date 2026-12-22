@@ -35,10 +35,11 @@ Usage, defaults and limits are in the top-level `README.md`.
 2. Runs `system/bin/kopatch` on the bundled `.ko`, with CRCs read from
    `/vendor/lib/modules` and `/vendor_dlkm/lib/modules`. The CRC values
    compiled into the `.ko` are replaced, not compared against the device.
-   Optional entries in `config/extra_crcs.map` take priority. Non-critical
-   symbols absent from every stock module have their version entry disabled;
-   critical symbols in `config/critical_syms.map` must be found in the device
-   harvest or install is refused.
+   Optional entries in `config/extra_crcs.map` only fill in symbols the
+   harvest did not find; harvested values win. Non-critical symbols absent
+   from every stock module have their version entry disabled; critical
+   symbols in `config/critical_syms.map` can only come from the hardware
+   harvest and must be found there or install is refused.
 3. Rewrites `vermagic` to the running `uname -r`.
 4. Saves the patched file in the module folder and records the kernel in
    `flashed_kernel`.

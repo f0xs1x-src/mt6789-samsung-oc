@@ -64,6 +64,13 @@ bool crc_table_get(const CrcTable *table, const char *symbol, uint32_t *out_crc)
     return false;
 }
 
+void crc_table_merge(CrcTable *dst, const CrcTable *src) {
+    for (int i = 0; i < CRC_HASH_SIZE; i++) {
+        for (const CrcEntry *e = src->buckets[i]; e; e = e->next)
+            crc_table_set(dst, e->symbol, e->crc);
+    }
+}
+
 int crc_table_load_map(CrcTable *table, const char *filepath) {
     FILE *fp = fopen(filepath, "r");
     if (!fp) return 0;

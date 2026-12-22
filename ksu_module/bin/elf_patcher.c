@@ -248,7 +248,8 @@ static void disable_version_name(char *name) {
         name[0] = '\001';
 }
 
-int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable *critical) {
+int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable *critical,
+                  const CrcTable *harvest) {
     size_t file_size = 0;
     uint8_t *buf = read_entire_file(cfg->input, &file_size);
     if (!buf) {
@@ -273,7 +274,9 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
             uint32_t new_crc = 0;
             uint32_t dummy = 0;
             bool is_critical = critical && crc_table_get(critical, name, &dummy);
-            if (!crc_table_get(table, name, &new_crc)) {
+            bool have_crc = is_critical ? (harvest && crc_table_get(harvest, name, &new_crc))
+                                        : crc_table_get(table, name, &new_crc);
+            if (!have_crc) {
                 if (is_critical || !cfg->prune_missing) {
                     fprintf(stderr, "%s: %s\n",
                             is_critical ? "missing critical CRC" : "missing CRC", name);
@@ -311,7 +314,9 @@ int patch_ko_file(const PatchConfig *cfg, const CrcTable *table, const CrcTable 
                 uint32_t new_crc = 0;
                 uint32_t dummy = 0;
                 bool is_critical = critical && crc_table_get(critical, sym, &dummy);
-                if (!crc_table_get(table, sym, &new_crc)) {
+                bool have_crc = is_critical ? (harvest && crc_table_get(harvest, sym, &new_crc))
+                                            : crc_table_get(table, sym, &new_crc);
+                if (!have_crc) {
                     if (is_critical || !cfg->prune_missing) {
                         fprintf(stderr, "%s: %s\n",
                                 is_critical ? "missing critical CRC" : "missing CRC", sym);
