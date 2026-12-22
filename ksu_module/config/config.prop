@@ -20,13 +20,15 @@ CONFIG_REV=5
 # Voltage is derived, not a fixed per-clock constant:
 #   V = this chip's AVS-trimmed 1.1 GHz voltage
 #       + 5000 raw (50 mV) per 100 MHz above 1.1 GHz
-# gpu_auto_volt.sh reads the vendor-signed worst-case table and the chip's
-# stock working table, so the result follows the silicon, not a profile.
+# gpu_auto_volt.sh reads the live per-chip AVS-trimmed signed table, ignores
+# row 0 (a live OC overwrites it), and extrapolates the 1.1 GHz base from the
+# top remaining rows. Without that table it falls back to the captured stock
+# snapshot against the vendor worst-case anchors. The result follows silicon.
 #
 # Validated on the test A07 (Chrome WebGL, AP < 46 C):
-#   1.1 GHz -> 80625 raw    1.4 GHz -> 95625 raw
-#   1.2 GHz -> 85625 raw    1.5 GHz -> 100000 raw (vendor ceiling)
-#   1.3 GHz -> 90625 raw    1.6 GHz -> 100000 raw (vendor ceiling)
+#   1.1 GHz -> 80625 raw (806.25 mV)   1.4 GHz -> 95625 raw (956.25 mV)
+#   1.2 GHz -> 85625 raw (856.25 mV)   1.5 GHz -> 100000 raw (1000.00 mV ceiling)
+#   1.3 GHz -> 90625 raw (906.25 mV)   1.6 GHz -> 100000 raw (1000.00 mV ceiling)
 # 1.5 and 1.6 GHz are stable on the test unit only because the vendor's
 # 1.0 V hard ceiling is enough for this silicon; they are not guaranteed on
 # every chip. 1.7 GHz applied but produced Mali job faults (0x4002) and a GPU

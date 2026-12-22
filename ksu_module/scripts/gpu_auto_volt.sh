@@ -1,39 +1,29 @@
 #!/system/bin/sh
 # Derive a GPU voltage for a target clock on MT6789 (Helio G99).
 #
-# The vendor-signed table in mtk_gpufreq_mt6789.ko is worst-case silicon:
-#   1003000 kHz -> 85625 raw
-#   1100000 kHz -> 90000 raw
-# The runtime working table of a given chip is AVS-trimmed (1003000 -> 76250
-# on the test unit). The gap between the signed value and the runtime value is
-# that chip's silicon margin, so:
+# The vendor gpufreq driver keeps a per-chip AVS-adjusted signed OPP table
+# and copies its working range from that table. Read the runtime signed table
+# directly and ignore row 0, because a live GPU OC overwrites row 0. The two
+# highest remaining rows are extrapolated to the 1.1 GHz anchor:
 #
-#   base_1.1GHz = 90000 - margin
+#   base_1.1GHz = chip AVS voltage at 1.1 GHz
 #   V(target)   = base_1.1GHz + step per 100 MHz above 1.1 GHz
 #
-# The slope is 5000 raw (50 mV) per 100 MHz, a little above the vendor table's
-# own slope (~44.6 mV). It is applied proportionally to the exact target kHz,
-# then rounded UP to the 625 raw PMIC step; custom frequencies are not snapped
-# to 100 MHz buckets.
+# The step is 5000 raw (50 mV) per 100 MHz, or the chip's own measured slope
+# from its signed table if that is steeper, capped at 75 mV per 100 MHz. The
+# exact target kHz is used, then the result is rounded up to the 625 raw
+# PMIC step; custom frequencies are not snapped to 100 MHz buckets.
 #
-# More chip data, when it can be read:
-#   * margin: measured on the top 3 stock OPPs against the signed table; the
-#     smallest margin wins, so one lucky OPP cannot under-volt the result.
-#   * slope: if the chip's own working table rises faster than 50 mV per
-#     100 MHz between its top two OPPs, that slope is used (capped at 75 mV).
-#   * GPU_VOLT_OFFSET_RAW in config/config.prop is a manual trim, clamped to
-#     -2500..+6250 and rounded to 625 raw.
-# Without the extra data it falls back to the two fixed anchors above.
+# Fallback when the runtime signed table is unavailable: use the captured
+# stock working table (or anchor) against the vendor worst-case signed
+# anchors 1003000 kHz -> 85625 raw and 1100000 kHz -> 90000 raw.
 #
-# Above ~1.45 GHz the linear model passes the vendor driver's hard 100000 raw
-# (1.0 V) limit. Clocks up to 1650000 kHz run at that limit; they were stable
-# on the test unit but depend on the chip tolerating 1.0 V. Anything beyond
-# that is refused.
+# GPU_VOLT_OFFSET_RAW in config/config.prop is a manual trim, clamped to
+# -2500..+6250 and rounded to 625 raw.
 #
-# The stock anchor is captured once, while the working table is still stock,
-# and stored in state/ (gpu_stock_anchor, gpu_stock_table). If no
-# anchor exists the helper refuses to guess and the caller falls back to the
-# voltage set in config.prop.
+# Above ~1.45 GHz the linear model reaches the vendor driver's hard 100000
+# raw (1.0 V) ceiling. Clocks up to 1650000 kHz run at that limit; anything
+# beyond that is refused.
 #
 # Usage: gpu_auto_volt.sh <target_khz> [explain]
 # Prints the raw voltage on success, or "ERR: ..." and exits 1.
@@ -41,64 +31,81 @@
 # This script lives in scripts/; the module root is one level up.
 case "$0" in */*) _here=${0%/*} ;; *) _here=. ;; esac
 MODDIR="$(cd "$_here/.." 2>/dev/null && pwd)"
-mkdir -p "$MODDIR/state" 2>/dev/null
-ANCHOR="$MODDIR/state/gpu_stock_anchor"
-TABLE="$MODDIR/state/gpu_stock_table"
+STATE="$MODDIR/state"
+mkdir -p "$STATE" 2>/dev/null
+ANCHOR="$STATE/gpu_stock_anchor"
+TABLE="$STATE/gpu_stock_table"
+ANCHOR_OLD="$MODDIR/gpu_stock_anchor"
+TABLE_OLD="$MODDIR/gpu_stock_table"
 CONF="$MODDIR/config/config.prop"
 PARAMS=/sys/module/overclock_mt6789/parameters
 
-# Vendor signed-table anchors from mtk_gpufreq_mt6789.ko.
+# Vendor signed-table fallback anchors from mtk_gpufreq_mt6789.ko.
 REF_FREQ=1003000
 REF_SIGNED_VOLT=85625
 ANCHOR_1100_VOLT=90000
+BASE_KHZ=1100000
 
 STEP_VOLT=5000
 MIN_VOLT=80000
 MAX_VOLT=100000
 MAX_CLAMP_KHZ=1650000
 MAX_CHIP_STEP=5625
-# The stock table may lower the AVS margin measured at the anchor, but only by
-# this much. One odd OPP row (margin 0) used to pull the base up to 900 mV and
-# push 1.3 GHz straight to the 1.0 V limit.
-MAX_MARGIN_DROP=3750
 OFFSET_MIN=-2500
 OFFSET_MAX=6250
 
-parse_rows() {
-    while IFS= read -r l; do
-        f="$(echo "$l" | sed -n 's/.*freq: *\([0-9][0-9]*\).*/\1/p')"
-        v="$(echo "$l" | sed -n 's/.*volt: *\([0-9][0-9]*\).*/\1/p')"
-        if [ -z "$f" ]; then
-            f="$(echo "$l" | sed -n 's/^\[ *[0-9]*\][^0-9]*\([0-9][0-9]*\) KHz.*/\1/p')"
-            v="$(echo "$l" | sed -n 's/.* \([0-9][0-9]*\) mV\*100.*/\1/p')"
-        fi
-        [ -n "$f" ] && [ -n "$v" ] && echo "$f $v"
-    done
+# ceil(a * b / c) without overflowing 32-bit shell arithmetic.
+muldiv_ceil() {
+    _ma=$1
+    _mb=$2
+    _mc=$3
+    _mq=$((_ma / _mc))
+    _mr=$((_ma % _mc))
+    echo $(( _mq * _mb + (_mr * _mb + _mc - 1) / _mc ))
 }
 
-snapshot_table() {
-    work="$(parse_rows < /proc/gpufreqv2/gpu_working_opp_table 2>/dev/null)"
-    [ -n "$work" ] || return 1
-    signed=""
-    if [ -r "$PARAMS/gpu_signed_opp_table" ]; then
-        signed="$(parse_rows < "$PARAMS/gpu_signed_opp_table" 2>/dev/null)"
-    fi
-    if [ -z "$signed" ] && [ -r /proc/gpufreqv2/gpu_signed_opp_table ]; then
-        signed="$(parse_rows < /proc/gpufreqv2/gpu_signed_opp_table 2>/dev/null)"
-    fi
-    tmp="$TABLE.tmp"
-    : > "$tmp" || return 1
-    echo "$work" | while read -r wf wv; do
-        sv=0
-        if [ -n "$signed" ]; then
-            m="$(echo "$signed" | while read -r sf sw; do
-                    [ "$sf" = "$wf" ] && { echo "$sw"; break; }
-                 done)"
-            case "$m" in ''|*[!0-9]*) ;; *) sv="$m" ;; esac
-        fi
-        echo "$wf $wv $sv" >> "$tmp"
-    done
-    mv -f "$tmp" "$TABLE"
+# Print raw voltage units as millivolts with two decimals.
+fmt_mv() {
+    _r=$1
+    _sign=""
+    case "$_r" in
+        -*) _sign=-; _r=${_r#-} ;;
+    esac
+    echo "$_sign$((_r / 100)).$(printf '%02d' $((_r % 100)))"
+}
+
+# Print "freq volt" for every row of a GPU OPP dump. Understands both the
+# gpufreqv2 proc format ("freq: N, volt: N") and this module's own dump
+# ("[ i] N KHz  N mV*100 vsram=...").
+parse_opp() {
+    sed -n \
+        -e 's/.*freq: *\([0-9][0-9]*\).*volt: *\([0-9][0-9]*\).*/\1 \2/p' \
+        -e 's/^\[[^]]*\][^0-9]*\([0-9][0-9]*\) KHz[^0-9]*\([0-9][0-9]*\) mV\*100.*/\1 \2/p'
+}
+
+# Print "index freq volt" so callers can ignore overwritten row 0.
+parse_signed() {
+    sed -n \
+        -e 's/^\[ *\([0-9][0-9]*\)[* ]*\].*freq: *\([0-9][0-9]*\).*volt: *\([0-9][0-9]*\).*/\1 \2 \3/p' \
+        -e 's/^\[ *\([0-9][0-9]*\)\][^0-9]*\([0-9][0-9]*\) KHz[^0-9]*\([0-9][0-9]*\) mV\*100.*/\1 \2 \3/p'
+}
+
+# Keep one stock working-table copy for diagnostics and as a fallback. Only
+# captured while the working table still starts at the stock 1003000 kHz OPP.
+capture_stock() {
+    [ -f "$ANCHOR" ] && return 0
+    live="$(parse_opp < /proc/gpufreqv2/gpu_working_opp_table 2>/dev/null)"
+    [ -n "$live" ] || return 0
+    first="$(echo "$live" | head -n 1)"
+    f="${first%% *}"
+    v="${first#* }"
+    [ "$f" = "$REF_FREQ" ] || return 0
+    case "$v" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$v" -gt 0 ] && [ "$v" -le "$REF_SIGNED_VOLT" ] || return 0
+    printf '%s %s\n' "$f" "$v" > "$ANCHOR.tmp" || return 0
+    mv -f "$ANCHOR.tmp" "$ANCHOR" 2>/dev/null
+    printf '%s\n' "$live" > "$TABLE.tmp" || return 0
+    mv -f "$TABLE.tmp" "$TABLE" 2>/dev/null
 }
 
 target="${1:-}"
@@ -113,70 +120,101 @@ if [ "$target" -lt 1000000 ] || [ "$target" -gt 1650000 ]; then
     exit 1
 fi
 
-anchor_ok=0
-if [ -f "$ANCHOR" ]; then
-    read -r af av < "$ANCHOR" 2>/dev/null
-    case "${af}${av}" in
-        ''|*[!0-9]*) ;;
-        *)
-            if [ "$af" = "$REF_FREQ" ] && [ "$av" -gt 0 ] && [ "$av" -le "$REF_SIGNED_VOLT" ]; then
-                anchor_ok=1
-            fi
-            ;;
-    esac
-fi
+capture_stock
 
-if [ "$anchor_ok" != "1" ]; then
-    line="$(head -n 1 /proc/gpufreqv2/gpu_working_opp_table 2>/dev/null)"
-    f="$(echo "$line" | sed -n 's/.*freq: *\([0-9][0-9]*\).*/\1/p')"
-    v="$(echo "$line" | sed -n 's/.*volt: *\([0-9][0-9]*\).*/\1/p')"
-    if [ "$f" = "$REF_FREQ" ] && [ -n "$v" ] && [ "$v" -gt 0 ] && [ "$v" -le "$REF_SIGNED_VOLT" ]; then
-        printf '%s %s\n' "$f" "$v" > "$ANCHOR"
-        snapshot_table
-        af="$f"
-        av="$v"
-        anchor_ok=1
+base=0
+base_src=""
+f1=0; v1=0; f2=0; v2=0
+
+for src in /proc/gpufreqv2/gpu_signed_opp_table "$PARAMS/gpu_signed_opp_table"; do
+    [ -r "$src" ] || continue
+    rows="$(parse_signed < "$src" 2>/dev/null)"
+    [ -n "$rows" ] || continue
+    f1=0; v1=0; f2=0; v2=0
+    while read -r idx f v; do
+        [ -n "$idx" ] || continue
+        [ "$idx" -gt 0 ] || continue
+        [ "$f" -gt 0 ] && [ "$v" -gt 0 ] || continue
+        [ "$f" -le "$BASE_KHZ" ] || continue
+        if [ "$f" -gt "$f1" ]; then
+            f2="$f1"; v2="$v1"
+            f1="$f"; v1="$v"
+        elif [ "$f" -gt "$f2" ]; then
+            f2="$f"; v2="$v"
+        fi
+    done <<EOF
+$rows
+EOF
+    if [ "$f1" -gt 0 ] && [ "$f2" -gt 0 ] && [ "$f1" -gt "$f2" ] && [ "$v1" -ge "$v2" ]; then
+        if [ "$f1" -eq "$BASE_KHZ" ]; then
+            cand="$v1"
+        else
+            extra="$(muldiv_ceil $((BASE_KHZ - f1)) $((v1 - v2)) $((f1 - f2)))"
+            cand=$((v1 + extra))
+        fi
+        if [ "$cand" -ge 50000 ] && [ "$cand" -le "$ANCHOR_1100_VOLT" ]; then
+            base="$cand"
+            base_src="signed"
+            break
+        fi
+    fi
+done
+
+if [ "$base" -eq 0 ]; then
+    av=0
+    for t in "$TABLE" "$TABLE_OLD"; do
+        [ -r "$t" ] || continue
+        av=0; f1=0; v1=0; f2=0; v2=0
+        while read -r tf tv _rest; do
+            case "${tf}${tv}" in ''|*[!0-9]*) continue ;; esac
+            [ "$tf" -gt 0 ] && [ "$tv" -gt 0 ] || continue
+            if [ "$tf" = "$REF_FREQ" ]; then
+                av="$tv"
+            fi
+            if [ "$tf" -gt "$f1" ]; then
+                f2="$f1"; v2="$v1"
+                f1="$tf"; v1="$tv"
+            elif [ "$tf" -gt "$f2" ]; then
+                f2="$tf"; v2="$tv"
+            fi
+        done < "$t"
+        if [ "$av" -gt 0 ] && [ "$av" -le "$REF_SIGNED_VOLT" ]; then
+            base=$((ANCHOR_1100_VOLT - (REF_SIGNED_VOLT - av)))
+            base_src="snapshot"
+            break
+        fi
+    done
+    if [ "$base" -eq 0 ]; then
+        for a in "$ANCHOR" "$ANCHOR_OLD"; do
+            [ -r "$a" ] || continue
+            read -r af av < "$a" 2>/dev/null
+            case "${af}${av}" in ''|*[!0-9]*) continue ;; esac
+            if [ "$af" = "$REF_FREQ" ] && [ "$av" -gt 0 ] && [ "$av" -le "$REF_SIGNED_VOLT" ]; then
+                base=$((ANCHOR_1100_VOLT - (REF_SIGNED_VOLT - av)))
+                base_src="anchor"
+                break
+            fi
+        done
     fi
 fi
 
-if [ "$anchor_ok" != "1" ]; then
-    echo "ERR: no stock GPU anchor; apply once at boot or set GPU_VOLT_AUTO=0"
+if [ "$base" -le 0 ]; then
+    echo "ERR: no per-chip GPU voltage source; apply once at stock or set GPU_VOLT_AUTO=0"
     exit 1
 fi
 
-avs_delta=$((REF_SIGNED_VOLT - av))
-anchor_delta="$avs_delta"
 chip_step="$STEP_VOLT"
-if [ -f "$TABLE" ]; then
-    n=0
-    f0=0; v0=0; f1=0; v1=0
-    while read -r tf tv tsv; do
-        case "${tf}${tv}${tsv}" in ''|*[!0-9]*) continue ;; esac
-        n=$((n + 1))
-        if [ "$n" -le 3 ] && [ "$tsv" -gt 0 ] && [ "$tsv" -ge "$tv" ]; then
-            m=$((tsv - tv))
-            [ "$m" -lt "$avs_delta" ] && avs_delta="$m"
-        fi
-        if [ "$n" -eq 1 ]; then f0="$tf"; v0="$tv"; fi
-        if [ "$n" -eq 2 ]; then f1="$tf"; v1="$tv"; fi
-    done < "$TABLE"
-    floor_delta=$(( anchor_delta - MAX_MARGIN_DROP ))
-    [ "$floor_delta" -lt 0 ] && floor_delta=0
-    [ "$avs_delta" -lt "$floor_delta" ] && avs_delta="$floor_delta"
-    if [ "$f0" -gt "$f1" ] && [ "$v0" -gt "$v1" ] && [ "$f1" -gt 0 ]; then
-        cs=$(( ((v0 - v1) * 100000 + (f0 - f1) - 1) / (f0 - f1) ))
-        [ "$cs" -gt "$chip_step" ] && chip_step="$cs"
-        [ "$chip_step" -gt "$MAX_CHIP_STEP" ] && chip_step="$MAX_CHIP_STEP"
-    fi
+if [ "$f1" -gt "$f2" ] && [ "$v1" -gt "$v2" ] && [ "$f2" -gt 0 ]; then
+    meas="$(muldiv_ceil 100000 $((v1 - v2)) $((f1 - f2)))"
+    [ "$meas" -gt "$chip_step" ] && chip_step="$meas"
+    [ "$chip_step" -gt "$MAX_CHIP_STEP" ] && chip_step="$MAX_CHIP_STEP"
 fi
 
-base=$((ANCHOR_1100_VOLT - avs_delta))
-if [ "$target" -le 1100000 ]; then
+if [ "$target" -le "$BASE_KHZ" ]; then
     out="$base"
 else
-    delta_khz=$((target - 1100000))
-    extra_raw=$(( (delta_khz * chip_step + 99999) / 100000 ))
-    out=$(( base + extra_raw ))
+    extra="$(muldiv_ceil $((target - BASE_KHZ)) "$chip_step" 100000)"
+    out=$((base + extra))
 fi
 
 offset=0
@@ -205,8 +243,9 @@ if [ "$out" -gt "$MAX_VOLT" ]; then
     fi
 fi
 
+avs_margin=$((ANCHOR_1100_VOLT - base))
 if [ "${2:-}" = "explain" ]; then
-    echo "explain: avs_margin=$avs_delta base_1.1GHz=$base step_per_100MHz=$chip_step anchor_margin=$anchor_delta offset=$offset table=$([ -f "$TABLE" ] && echo yes || echo no)" >&2
+    echo "explain: avs_margin=$avs_margin base_1.1GHz=$base step_per_100MHz=$chip_step offset=$offset source=$base_src avs_margin_mv=$(fmt_mv $avs_margin) base_1.1GHz_mv=$(fmt_mv $base) step_per_100MHz_mv=$(fmt_mv $chip_step) offset_mv=$(fmt_mv $offset)" >&2
 fi
 
 echo "$out"

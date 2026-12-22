@@ -140,9 +140,13 @@ if [ "$apply_gpu" = "1" ]; then
         if [ -z "$volt" ]; then
             volt="${GPU_TARGET_VOLT:-0}"
             if is_uint "$volt" && [ "$gpu_khz" -ge 1000000 ]; then
-                over=$((gpu_khz - 1100000))
-                [ "$over" -lt 0 ] && over=0
-                wc=$(( 90000 + (over * 5000 + 99999) / 100000 ))
+                if [ "$gpu_khz" -ge 1100000 ]; then
+                    over=$((gpu_khz - 1100000))
+                    wc=$(( 90000 + (over / 100000) * 5000 + ((over % 100000) * 5000 + 99999) / 100000 ))
+                else
+                    under=$((1100000 - gpu_khz))
+                    wc=$(( 90000 - (under / 100000) * 5000 - ((under % 100000) * 5000 + 99999) / 100000 ))
+                fi
                 wc=$(( (wc + 624) / 625 * 625 ))
                 [ "$wc" -gt 100000 ] && wc=100000
                 if [ "$volt" -lt "$wc" ]; then

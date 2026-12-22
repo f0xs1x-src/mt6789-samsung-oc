@@ -58,8 +58,10 @@ tidak otomatis sama.
   runtime (`nr_opp`, `working_table`), jadi tidak perlu di-hardcode, tetapi
   clock stock dan jumlah OPP tiap device bisa berbeda. Cek dulu dengan
   `cpu_lut_table` sebelum menaikkan target.
-- **AVS/voltase chip.** `gpu_auto_volt.sh` menghitung margin dari selisih tabel
-  signed vs tabel working chip itu, jadi hasilnya mengikuti silicon. Yang masih
+- **AVS/voltase chip.** `gpu_auto_volt.sh` membaca tabel signed runtime chip
+  (baris 0 diabaikan karena ditimpa OC live) lalu mengekstrapolasi base 1.1 GHz
+  dari dua baris teratas yang tersisa; fallback memakai snapshot stock terhadap
+  anchor vendor. Yang masih
   hardcode adalah `CPU_BIG_STOCK_VOLT_RAW=77500` dan `GPU_TARGET_VOLT` (fallback
   kalau anchor tidak ada) — keduanya angka A07.
 - **`extra_crcs.map`.** Kosong untuk build bersama. Isinya hanya fallback
@@ -87,33 +89,40 @@ tidak otomatis sama.
 Model voltase (dihitung `gpu_auto_volt.sh`):
 
 ```text
-base = signed_1.1GHz - margin
-V(target) = base + 5000 raw per 100 MHz di atas 1.1 GHz
+base_1.1GHz = ekstrapolasi chip pada 1.1 GHz dari tabel signed runtime
+V(target)   = base_1.1GHz + ceil((target - 1.1 GHz) * step / 100 MHz)
 ```
 
-Margin diukur di tiga OPP teratas terhadap tabel signed dan diambil yang
-terkecil. Kalau tabel working chip naik lebih curam dari 50 mV per 100 MHz,
-kemiringan itu yang dipakai (maksimal 75 mV). Anchor stock dibaca sekali saat
-tabel masih stock dan disimpan di `state/gpu_stock_anchor` / `state/gpu_stock_table`.
+Tabel signed runtime sudah berisi penyesuaian AVS/aging tiap chip. Baris 0
+diabaikan karena akses OC live menimpa baris itu; dua baris teratas yang
+tersisa di bawah 1.1 GHz dipakai untuk base dan kemiringan. Step default 5000
+raw (50 mV) per 100 MHz; kalau kemiringan chip lebih curam, kemiringan itu yang
+dipakai dengan batas 75 mV per 100 MHz. Target kHz dipakai proporsional (tidak
+dibulatkan ke bucket 100 MHz), lalu hasil dibulatkan ke atas ke step PMIC 625
+raw. Kalau tabel signed runtime tidak bisa dibaca, dipakai snapshot stock
+(`state/gpu_stock_anchor` / `state/gpu_stock_table`, atau file lama di root
+modul) terhadap anchor worst-case vendor 1003000 kHz -> 85625 dan 1100000 kHz
+-> 90000.
 
 Hasil di HP uji:
 
 | Clock | Voltase | Hasil |
 |---|---|---|
-| 1.1 GHz | 80625 | stabil |
-| 1.2 GHz | 85625 | stabil, 60 s WebGL (diuji di 85000) |
-| 1.3 GHz | 90625 | stabil, 30 s WebGL (diuji di 90000) |
-| 1.4 GHz | 95625 | stabil, 60 s WebGL, `vgpu=956250`, AP 46.5 -> 49.9 C |
-| 1.5 GHz | 100000 | 20 s WebGL, tanpa fault |
-| 1.6 GHz | 100000 | 20 s WebGL, tanpa fault |
-| 1.65 GHz | 100000 | 20 s WebGL, tanpa fault |
-| 1.7 GHz | 100000 | sampai 1.7 GHz, lalu Mali job fault `0x4002` dan GPU reset |
+| 1.1 GHz | 80625 (806.25 mV) | stabil |
+| 1.2 GHz | 85625 (856.25 mV) | stabil, 60 s WebGL (diuji di 85000) |
+| 1.3 GHz | 90625 (906.25 mV) | stabil, 30 s WebGL (diuji di 90000) |
+| 1.4 GHz | 95625 (956.25 mV) | stabil, 60 s WebGL, `vgpu=956250`, AP 46.5 -> 49.9 C |
+| 1.5 GHz | 100000 (1000.00 mV) | 20 s WebGL, tanpa fault |
+| 1.6 GHz | 100000 (1000.00 mV) | 20 s WebGL, tanpa fault |
+| 1.65 GHz | 100000 (1000.00 mV) | batas atas aman, tanpa fault |
+| 1.7 GHz | ditolak helper | manual 1.7 GHz memicu Mali job fault `0x4002` + GPU reset |
 
-Model linear butuh 100625 untuk 1.5 GHz, jadi 1.5 sampai 1.6 GHz di-clamp ke
-batas keras driver, 100000 raw (`VGPU_MAX_VOLT`). Regulator `vgpu`/`vsram_gpu`
-sebenarnya mendukung sampai 1293750 uV, tetapi menaikkan batas itu butuh
-rebuild atau patch driver GPU. Chrome tetap hidup setelah reset 1.7 GHz, tetapi
-clock itu tidak dijadikan preset.
+Model linear butuh 100625 untuk 1.5 GHz, jadi mulai 1.5 GHz sampai batas aman
+1.65 GHz di-clamp ke batas keras driver, 100000 raw (1000.00 mV,
+`VGPU_MAX_VOLT`). Regulator `vgpu`/`vsram_gpu` sebenarnya mendukung sampai
+1293750 uV, tetapi menaikkan batas itu butuh rebuild atau patch driver GPU.
+Manual 1.7 GHz pernah diuji dan memicu Mali job fault `0x4002` + GPU reset,
+jadi helper menolak target di atas 1.65 GHz.
 
 ### Cek voltase langsung
 

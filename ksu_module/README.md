@@ -12,7 +12,7 @@ Usage, defaults and limits are in the top-level `README.md`.
 | `service.sh` | Boot-time loader (patch check, insmod, apply) |
 | `scripts/apply_oc.sh` | Applies the configured GPU/CPU profile |
 | `scripts/restore_oc.sh` | Puts GPU/CPU back to stock for this boot |
-| `scripts/gpu_auto_volt.sh` | Derives the GPU voltage for a clock |
+| `scripts/gpu_auto_volt.sh` | Derives the GPU voltage per chip from the live signed OPP table (snapshot fallback) |
 | `scripts/verify.sh` | Status dump |
 | `scripts/selftest.sh` | Read-only checks, or apply + time + record |
 | `uninstall.sh` | Run on removal: restores stock, tries to unload the `.ko`, deletes every file the module made |

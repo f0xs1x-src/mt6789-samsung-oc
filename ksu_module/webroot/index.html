@@ -668,7 +668,8 @@ button::before, button::after {
         </div>
 
         <div class="row"><label for="gk">Target MHz</label><input type="text" id="gk" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="1000 - 1650"></div>
-        <div class="row" style="margin-bottom:14px"><label for="gv">Voltage raw</label><input type="number" id="gv" readonly step="625" min="50000" max="100000"></div>
+        <div class="row" style="margin-bottom:6px"><label for="gv">Voltage raw (10 uV)</label><input type="number" id="gv" readonly step="625" min="50000" max="100000"></div>
+        <div class="hint" id="gvHint">No auto voltage calculated yet.</div>
 
         <div class="btns">
           <button class="btn primary" id="gpuApply">Apply GPU</button>
@@ -1343,6 +1344,12 @@ function fmtCpu(res){
   return res
 }
 let gpuAutoInfo='';
+function fmtMv(raw){ return (+raw/100).toFixed(2); }
+function setGv(raw,extra){
+  const n=Number(raw);
+  $('#gv').value=raw;
+  $('#gvHint').textContent=Number.isFinite(n)&&n>0?`${fmtMv(raw)} mV (${(+raw/100000).toFixed(5)} V)`+(extra?' · '+extra:''):'No auto voltage calculated yet.';
+}
 async function gpuAutoVolt(khz){
   const r=await sh(`sh ${DIR}/scripts/gpu_auto_volt.sh ${khz} explain 2>&1`);
   const lines=(r.o||'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -1350,7 +1357,8 @@ async function gpuAutoVolt(khz){
   const v=/^\d+$/.test(last)?parseInt(last,10):NaN;
   const ex=lines.find(l=>l.startsWith('explain:'));
   const m=ex&&ex.match(/avs_margin=(-?\d+) base_1\.1GHz=(\d+) step_per_100MHz=(\d+)/);
-  gpuAutoInfo = m ? `AVS margin ${m[1]} · base ${m[2]} · step ${m[3]}/100 MHz`
+  const s=ex&&ex.match(/source=([a-z]+)/);
+  gpuAutoInfo = m ? `AVS margin ${fmtMv(m[1])} mV · base ${fmtMv(m[2])} mV · step ${fmtMv(m[3])} mV/100 MHz`+(s?` · ${s[1]} table`:'')
                   : (lines.find(l=>l.startsWith('ERR'))||'');
   return Number.isFinite(v)&&v>=50000&&v<=100000?v:null
 }
@@ -1374,10 +1382,10 @@ async function refreshGpuVolt(){
   {
     const v=khz>=1000000?await gpuAutoVolt(khz):null;
     if(v){
-      $('#gv').value = v;
+      setGv(v,gpuAutoInfo);
     }else{
-      const wc=Math.min(100000,Math.ceil((90000+Math.max(0,khz-1100000)*5000/100000)/625)*625);
-      $('#gv').value = Math.max(+cfg.GPU_TARGET_VOLT||0, wc);
+      const wc=Math.min(100000,Math.ceil((90000+(khz-1100000)*5000/100000)/625)*625);
+      setGv(Math.max(+cfg.GPU_TARGET_VOLT||0, wc),'worst-case fallback');
       toast('Auto voltage failed'+(gpuAutoInfo?': '+gpuAutoInfo:'')+' - showing worst-case value','warn');
     }
   }
@@ -1410,7 +1418,7 @@ async function load(){
   $('#infoBoot').textContent = `${autoG?'ON':'OFF'} / ${autoC?'ON':'OFF'}`;
 
   setGk(+cfg.GPU_TARGET_KHZ||+p.gpu_target_khz||1100000);
-  $('#gv').value=cfg.GPU_TARGET_VOLT||p.gpu_target_volt||85000;
+  setGv(cfg.GPU_TARGET_VOLT||p.gpu_target_volt||85000);
   setPickerValue('gpu', gkKhz());
   setPickerValue('little', cfg.CPU_LITTLE_TARGET_KHZ||p.cpu_little_target_khz||2100000);
   setPickerValue('big', cfg.CPU_BIG_TARGET_KHZ||p.cpu_big_target_khz||2300000);
@@ -1534,7 +1542,7 @@ $('#gpuApply').onclick=()=>{
   setGk(khz);
   const volt=await gpuAutoVolt(khz);
   if(!volt)return toast('Auto voltage unavailable','warn');
-  $('#gv').value=volt;
+  setGv(volt,gpuAutoInfo);
   const prev={GPU_TARGET_KHZ:cfg.GPU_TARGET_KHZ,GPU_VOLT_AUTO:cfg.GPU_VOLT_AUTO,GPU_TARGET_VOLT:cfg.GPU_TARGET_VOLT,GPU_TARGET_VSRAM:cfg.GPU_TARGET_VSRAM};
   await sh(setConf({GPU_TARGET_KHZ:khz,GPU_VOLT_AUTO:1,GPU_TARGET_VOLT:volt,GPU_TARGET_VSRAM:0}));
   const r=await runApplyJob('gpu');

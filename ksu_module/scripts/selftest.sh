@@ -168,19 +168,46 @@ check_module() {
 
 check_autovolt() {
     sec "GPU auto-voltage"
-    say "-- gpu_stock_anchor: $(cat "$MODDIR/state/gpu_stock_anchor" 2>/dev/null || echo missing)"
-    if [ -f "$MODDIR/state/gpu_stock_table" ]; then
-        say "-- gpu_stock_table (freq working_volt signed_volt)"
-        while read -r l; do say "   $l"; done < "$MODDIR/state/gpu_stock_table"
+    if [ -f "$MODDIR/state/gpu_stock_anchor" ] || [ -f "$MODDIR/gpu_stock_anchor" ]; then
+        for a in "$MODDIR/state/gpu_stock_anchor" "$MODDIR/gpu_stock_anchor"; do
+            [ -f "$a" ] && { say "-- gpu_stock_anchor (${a#$MODDIR/}): $(cat "$a" 2>/dev/null)"; break; }
+        done
+    else
+        say "-- gpu_stock_anchor: missing"
+    fi
+    table=""
+    for t in "$MODDIR/state/gpu_stock_table" "$MODDIR/gpu_stock_table"; do
+        [ -f "$t" ] && { table="$t"; break; }
+    done
+    if [ -n "$table" ]; then
+        say "-- gpu_stock_table (${table#$MODDIR/}, freq stock_volt ...)"
+        while read -r l; do say "   $l"; done < "$table"
         pass "stock snapshot exists"
     else
         warn "no gpu_stock_table (snapshot is taken on the first apply while the GPU is still stock)"
     fi
-    for k in 1100000 1200000 1300000 1400000 1500000 1600000 1700000; do
-        r="$(sh "$MODDIR/scripts/gpu_auto_volt.sh" $k explain 2>&1 | tr '\n' ' ')"
-        say "   $k -> $r"
+    prev=0; mono=1; shape=1
+    for k in 1000000 1100000 1150000 1200000 1300000 1400000 1500000 1600000 1650000; do
+        v="$(sh "$MODDIR/scripts/gpu_auto_volt.sh" "$k" explain 2>&1 | tr '\n' ' ')"
+        say "   $k -> $v"
+        v="$(sh "$MODDIR/scripts/gpu_auto_volt.sh" "$k" 2>/dev/null)"
+        case "$v" in
+            ''|*[!0-9]*) shape=0 ;;
+            *)
+                [ "$v" -ge 80000 ] && [ "$v" -le 100000 ] || shape=0
+                [ $((v % 625)) -eq 0 ] || shape=0
+                [ "$v" -ge "$prev" ] || mono=0
+                prev="$v"
+                ;;
+        esac
     done
-    say "reference (single-anchor model, test unit): 1.1=80625 1.2=85625 1.3=90625 1.4=95625 1.5/1.6=100000, 1.7=refused"
+    [ "$shape" = 1 ] && pass "derived voltages in range and on the 625 raw step" || fail "derived GPU voltage out of range or off-step"
+    [ "$mono" = 1 ] && pass "derived GPU voltage is monotonic" || fail "derived GPU voltage not monotonic"
+    r="$(sh "$MODDIR/scripts/gpu_auto_volt.sh" 1700000 explain 2>&1 | tr '\n' ' ')"
+    case "$r" in ERR:*) pass "1.7 GHz refused: $r" ;; *) fail "1.7 GHz should be refused: $r" ;; esac
+    r="$(sh "$MODDIR/scripts/gpu_auto_volt.sh" 999999 explain 2>&1 | tr '\n' ' ')"
+    case "$r" in ERR:*) pass "below 1.0 GHz refused: $r" ;; *) fail "below 1.0 GHz should be refused: $r" ;; esac
+    say "reference on test unit (no trim): 1.0/1.1 GHz=80625 (806.25 mV), 1.2=85625, 1.3=90625, 1.4=95625, 1.5/1.6/1.65=100000 (1000.00 mV cap), 1.7=refused"
     flush
 }
 

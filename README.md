@@ -94,7 +94,7 @@ Apply-on-boot toggles in the WebUI) then choose which side is applied.
 
 | | Default | Presets |
 |---|---|---|
-| GPU | 1.1 GHz, about 806 mV on the test unit | 1.1 to 1.65 GHz (custom 1000 to 1650 MHz) |
+| GPU | 1.1 GHz, about 806.25 mV on the test unit | 1.1 to 1.65 GHz (custom 1000 to 1650 MHz) |
 | CPU little | 2.1 GHz | 2.0 to 2.6 GHz |
 | CPU big | 2.3 GHz | 2.2 to 2.5 GHz |
 
@@ -102,17 +102,22 @@ Stock on the A07 is 1.003 GHz for the GPU and 2.0 / 2.2 GHz for little / big, so
 the defaults are a mild step up. Go higher from the WebUI. CPU clocks are
 rounded down to a 100 MHz step.
 
-GPU voltage is not a fixed number per clock. `gpu_auto_volt.sh` takes the
-vendor-signed worst-case table, compares it with your chip's own stock table to
-get its silicon margin, and calculates from the 1.1 GHz anchor using a
-proportional 50 mV / 100 MHz slope for the exact target (not rounded to a
-100 MHz bucket), then rounds voltage upward to 6.25 mV. A chip with more margin
-ends up with a lower voltage. This is a conservative estimate based on the
-available vendor/device tables, not a guarantee of stability on every chip. The little cluster does the same with its own CPU LUT, and each 100 MHz
-step is written together with that step's voltage. The big cluster stays on its
-stock voltage.
+GPU voltage is not a fixed number per clock. `gpu_auto_volt.sh` reads the
+vendor driver's live per-chip signed table (ignoring row 0, which a live GPU OC
+overwrites), extrapolates the chip's own AVS-trimmed voltage at 1.1 GHz from
+the top remaining rows, and adds a proportional 50 mV / 100 MHz slope for the
+exact target (not rounded to a 100 MHz bucket). If the chip table is steeper,
+that measured slope is used instead, capped at 75 mV / 100 MHz. The result is
+rounded upward to the 6.25 mV PMIC step. A chip with more AVS margin ends up
+with a lower voltage. If the live table cannot be read, the helper falls back
+to the saved stock snapshot against the vendor worst-case table. This is a
+conservative estimate from the available vendor/device tables, not a guarantee
+of stability on every chip. The little cluster does the same with its own CPU
+LUT, and each 100 MHz step is written together with that step's voltage. The
+big cluster stays on its stock voltage.
 
-Voltages in the config are raw units of 10 uV, so `85625` is 856.25 mV.
+Voltages in the config are raw units of 10 uV, so `80625` is 806.25 mV. The
+WebUI shows the derived voltage in mV and volts below the raw field.
 
 ## Config
 
@@ -144,8 +149,8 @@ step. When one shows up, go back two steps and stay there. Do the testing with
 voltage alone unless you have a reason; a CPU that gets too little voltage
 resets the phone without leaving a log.
 
-`sh scripts/gpu_auto_volt.sh <khz> explain` prints the margin, slope and trim behind a
-result.
+`sh scripts/gpu_auto_volt.sh <khz> explain` prints the margin, slope, trim,
+source and mV values behind a result.
 
 ### Power
 
@@ -157,11 +162,11 @@ squared times clock. For the GPU on the test unit, compared with stock
 
 | GPU clock | Voltage | Clock | Power at full load |
 |---|---|---|---|
-| 1.1 GHz | 806 mV | x1.10 | about x1.2 |
-| 1.2 GHz | 856 mV | x1.20 | about x1.5 |
-| 1.3 GHz | 906 mV | x1.30 | about x1.8 |
-| 1.4 GHz | 956 mV | x1.40 | about x2.2 |
-| 1.6 GHz | 1000 mV | x1.60 | about x2.7 |
+| 1.1 GHz | 806.25 mV | x1.10 | about x1.2 |
+| 1.2 GHz | 856.25 mV | x1.20 | about x1.5 |
+| 1.3 GHz | 906.25 mV | x1.30 | about x1.8 |
+| 1.4 GHz | 956.25 mV | x1.40 | about x2.2 |
+| 1.6 GHz | 1000.00 mV | x1.60 | about x2.7 |
 
 These are estimates from the voltages, not measurements. The point is that the
 clock you pick matters far more than a voltage trim (12.5 mV off saves about
