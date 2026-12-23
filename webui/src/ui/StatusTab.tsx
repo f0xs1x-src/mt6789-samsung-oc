@@ -1,7 +1,7 @@
 import { useStore } from "../hooks/useStore";
 import { deviceStore, refreshStatus } from "../store/device";
 import { formatShortGHz } from "../utils/format";
-import clockConfig from "../config/oc-clocks.json";
+import { OC_CLOCK_TABLE } from "../constants";
 
 type ClockStatus = { text: string; className: string };
 function clockStatus(actual: number, stock: number, ocClocks: number[], result: string): ClockStatus {
