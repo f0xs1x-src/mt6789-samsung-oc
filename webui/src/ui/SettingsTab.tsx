@@ -34,7 +34,8 @@ export function SettingsTab() {
     <>
       <div class="card">
         <div class="chead"><h2>Theme</h2></div>
-        <div class="seg-group" id="themeGroup">
+        <div class={"seg-group theme-pos-" + THEMES.indexOf(theme)} id="themeGroup">
+          <span class="seg-indicator" aria-hidden="true" />
           {THEMES.map((item) => {
             const label = item.charAt(0).toUpperCase() + item.slice(1);
             const active = theme === item;
