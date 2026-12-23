@@ -45,7 +45,7 @@ export const PRESETS: Record<PickerKind, PresetOption[]> = {
     { val: 1300000, label: "1.3 GHz" },
     { val: 1400000, label: "1.4 GHz" },
     { val: 1500000, label: "1.5 GHz" },
-    { val: 1600000, label: "1.6 GHz", tag: "max safe },
+    { val: 1600000, label: "1.6 GHz", tag: "max safe" },
     { val: 1650000, label: "1.65 GHz", tag: "max unstable" },
   ],
   little: [
