@@ -42,6 +42,9 @@ const emptyParams: ParamState = {
   cpu_big_target_khz: "",
   cpu_volt_write_enable: "",
   cpu_volt_follow: "",
+  live_gpu_max_khz: "",
+  live_cpu_little_max_khz: "",
+  live_cpu_big_max_khz: "",
 };
 
 export const deviceStore = createStore<DeviceState>({
