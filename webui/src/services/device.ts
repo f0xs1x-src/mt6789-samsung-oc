@@ -36,8 +36,17 @@ export async function readParams(): Promise<ParamState> {
     "cpu_big_target_khz",
     "cpu_volt_write_enable",
     "cpu_volt_follow",
+    "live_gpu_max_khz",
+    "live_cpu_little_max_khz",
+    "live_cpu_big_max_khz",
   ];
-  const r = await runShell(names.map((x) => `echo ${x}=$(cat ${PARAMS_PATH}/${x} 2>/dev/null)`).join("; "));
+  const r = await runShell(
+    names.slice(0, 8).map((x) => `echo ${x}=$(cat ${PARAMS_PATH}/${x} 2>/dev/null)`).join("; ") +
+    `; gl=$(sed -n 's/^\\[ *0\\][^0-9]*\\([0-9][0-9]*\\) KHz.*/\\1/p' /proc/gpufreqv2/gpu_opp_table 2>/dev/null | head -n 1); echo live_gpu_max_khz=$gl` +
+    `; lr=$(cat ${PARAMS_PATH}/cpu_little_rep_cpu 2>/dev/null); br=$(cat ${PARAMS_PATH}/cpu_big_rep_cpu 2>/dev/null); [ -n "$lr" ] || lr=0; [ -n "$br" ] || br=6` +
+    `; echo live_cpu_little_max_khz=$(cat /sys/devices/system/cpu/cpu$lr/cpufreq/cpuinfo_max_freq 2>/dev/null)` +
+    `; echo live_cpu_big_max_khz=$(cat /sys/devices/system/cpu/cpu$br/cpufreq/cpuinfo_max_freq 2>/dev/null)`
+  );
   const result = {} as ParamState;
   names.forEach((x) => {
     const match = r.o.match(new RegExp(x + "=(.*)"));
