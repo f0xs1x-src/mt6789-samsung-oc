@@ -104,15 +104,32 @@
 .seg-group {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
   background: var(--surf-var); padding: 5px; border-radius: var(--radius-pill);
+  position: relative; isolation: isolate;
 }
+.seg-indicator {
+  position: absolute; z-index: 0; top: 5px; bottom: 5px; left: 5px;
+  width: calc((100% - 26px) / 3);
+  border-radius: var(--radius-pill); background: var(--surf);
+  box-shadow: var(--shadow); pointer-events: none;
+  transform: translateX(0);
+  transition: transform .32s cubic-bezier(.2,.8,.2,1);
+  will-change: transform;
+}
+.seg-group.theme-pos-1 .seg-indicator { transform: translateX(calc(100% + 8px)); }
+.seg-group.theme-pos-2 .seg-indicator { transform: translateX(calc(200% + 16px)); }
 .seg-btn {
-  border: 0; background: transparent; color: var(--tx-sub);
+  position: relative; z-index: 1;
+  border: 0; background: transparent; color: var(--tx);
   border-radius: var(--radius-pill); padding: 10px 6px;
   font: 600 13px/1 inherit; cursor: pointer;
-  transition: background .15s var(--ease-smooth), color .15s, transform .09s;
+  transition: color .2s ease, transform .09s;
+  -webkit-tap-highlight-color: transparent;
 }
 .seg-btn:active { transform: scale(.985); filter: none; transition: transform .16s cubic-bezier(.2,.7,.25,1); }
-.seg-btn.active { background: var(--surf); color: var(--tx); box-shadow: var(--shadow); }
+.seg-btn.active { background: transparent; color: var(--tx); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .seg-indicator { transition: none; }
+}
 
 .swatches { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .swatch {
