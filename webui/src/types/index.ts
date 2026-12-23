@@ -16,6 +16,9 @@ export interface ParamState {
   cpu_big_target_khz: string;
   cpu_volt_write_enable: string;
   cpu_volt_follow: string;
+  live_gpu_max_khz: string;
+  live_cpu_little_max_khz: string;
+  live_cpu_big_max_khz: string;
 }
 
 export interface PresetOption {
