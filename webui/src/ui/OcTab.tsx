@@ -16,7 +16,6 @@ import {
   fmtCpu,
   fmtGpu,
   gkKhzFromInput,
-  gpuHint,
   gpuPresetLabel,
   pillFor,
 } from "../utils/format";
@@ -99,7 +98,7 @@ export function OcTab() {
           />
         </div>
         <div class="row" style={{ marginBottom: "6px" }}>
-          <label for="gv">Voltage raw (10 uV)</label>
+          <label for="gv">Voltage Raw</label>
           <input
             type="number"
             id="gv"
@@ -110,7 +109,6 @@ export function OcTab() {
             value={state.gpuRaw ? String(state.gpuRaw) : ""}
           />
         </div>
-        <div class="hint" id="gvHint">{gpuHint(state.gpuRaw, state.gpuExtra)}</div>
 
         <div class="btns">
           <button
