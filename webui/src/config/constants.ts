@@ -13,6 +13,23 @@ export const ACCENT_KEY = "oc_accent";
 
 export const THEMES: ThemeMode[] = ["light", "dark", "system"];
 
+export const OC_CLOCK_TABLE = {
+  gpu: {
+    stock: 1003000,
+    overclock: [1100000, 1200000, 1300000, 1400000, 1500000, 1600000, 1650000],
+  },
+  cpu: {
+    little: {
+      stock: 2000000,
+      overclock: [2100000, 2200000, 2300000, 2400000, 2500000, 2600000],
+    },
+    big: {
+      stock: 2200000,
+      overclock: [2300000, 2400000, 2500000],
+    },
+  },
+} as const;
+
 export const ACCENTS: { id: AccentId; color: string; label: string }[] = [
   { id: "teal", color: "#2A9D8F", label: "Teal" },
   { id: "blue", color: "#3B82F6", label: "Blue" },
@@ -28,8 +45,8 @@ export const PRESETS: Record<PickerKind, PresetOption[]> = {
     { val: 1300000, label: "1.3 GHz" },
     { val: 1400000, label: "1.4 GHz" },
     { val: 1500000, label: "1.5 GHz" },
-    { val: 1600000, label: "1.6 GHz" },
-    { val: 1650000, label: "1.65 GHz", tag: "max" },
+    { val: 1600000, label: "1.6 GHz", tag: "max safe },
+    { val: 1650000, label: "1.65 GHz", tag: "max unstable" },
   ],
   little: [
     { val: 2000000, label: "2.0 GHz", tag: "stock" },
