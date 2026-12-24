@@ -28,10 +28,17 @@ export interface PresetOption {
 }
 
 export type PickerKind = "gpu" | "little" | "big";
+export type OcClockDomain = "gpu" | "little" | "big";
+export type OcClockStatus = "stock" | "stockPreset" | "failed" | "success";
 export type ThemeMode = "light" | "dark" | "system";
 export type AccentId = "teal" | "blue" | "purple" | "amber" | "rose";
 export type ToastType = "info" | "ok" | "warn";
 export type BusyKind = "apply" | "restore" | null;
+
+export interface StatusDisplay {
+  text: string;
+  className: string;
+}
 
 export interface GpuAutoResult {
   volt: number | null;

@@ -40,16 +40,21 @@ export async function readParams(): Promise<ParamState> {
     "live_cpu_little_max_khz",
     "live_cpu_big_max_khz",
   ];
+  const moduleNames = names.slice(0, 8);
   const r = await runShell(
-    names.slice(0, 8).map((x) => `echo ${x}=$(cat ${PARAMS_PATH}/${x} 2>/dev/null)`).join("; ") +
-    `; gl=$(sed -n 's/^\\[ *0\\][^0-9]*\\([0-9][0-9]*\\) KHz.*/\\1/p' /proc/gpufreqv2/gpu_opp_table 2>/dev/null | head -n 1); echo live_gpu_max_khz=$gl` +
-    `; lr=$(cat ${PARAMS_PATH}/cpu_little_rep_cpu 2>/dev/null); br=$(cat ${PARAMS_PATH}/cpu_big_rep_cpu 2>/dev/null); [ -n "$lr" ] || lr=0; [ -n "$br" ] || br=6` +
-    `; echo live_cpu_little_max_khz=$(cat /sys/devices/system/cpu/cpu$lr/cpufreq/cpuinfo_max_freq 2>/dev/null)` +
-    `; echo live_cpu_big_max_khz=$(cat /sys/devices/system/cpu/cpu$br/cpufreq/cpuinfo_max_freq 2>/dev/null)`
+    moduleNames.map((x) => `echo ${x}=$(cat ${PARAMS_PATH}/${x} 2>/dev/null)`).join("; ") +
+      `; gl=$(sed -n 's/.*freq: *\\([0-9][0-9]*\\).*/\\1/p' /proc/gpufreqv2/gpu_working_opp_table 2>/dev/null | head -n 1)` +
+      `; [ -n "$gl" ] || gl=$(sed -n 's/.*freq: *\\([0-9][0-9]*\\).*/\\1/p' /proc/gpufreqv2/gpu_opp_table 2>/dev/null | head -n 1)` +
+      `; [ -n "$gl" ] || gl=$(sed -n '2s/^\\[[^]]*\\][^0-9]*\\([0-9][0-9]*\\).*/\\1/p' ${PARAMS_PATH}/gpu_opp_table 2>/dev/null | head -n 1)` +
+      `; lr=$(cat ${PARAMS_PATH}/cpu_little_rep_cpu 2>/dev/null); case "$lr" in ''|*[!0-9]*) lr=0 ;; esac` +
+      `; br=$(cat ${PARAMS_PATH}/cpu_big_rep_cpu 2>/dev/null); case "$br" in ''|*[!0-9]*) br=6 ;; esac` +
+      `; lmax=$(cat /sys/devices/system/cpu/cpu$lr/cpufreq/cpuinfo_max_freq 2>/dev/null); [ -n "$lmax" ] || lmax=$(cat /sys/devices/system/cpu/cpu$lr/cpufreq/scaling_max_freq 2>/dev/null)` +
+      `; bmax=$(cat /sys/devices/system/cpu/cpu$br/cpufreq/cpuinfo_max_freq 2>/dev/null); [ -n "$bmax" ] || bmax=$(cat /sys/devices/system/cpu/cpu$br/cpufreq/scaling_max_freq 2>/dev/null)` +
+      `; echo live_gpu_max_khz=$gl; echo live_cpu_little_max_khz=$lmax; echo live_cpu_big_max_khz=$bmax`
   );
   const result = {} as ParamState;
   names.forEach((x) => {
-    const match = r.o.match(new RegExp(x + "=(.*)"));
+    const match = r.o.match(new RegExp("^" + x + "=(.*)$", "m"));
     result[x] = match ? match[1].trim() : "";
   });
   return result;

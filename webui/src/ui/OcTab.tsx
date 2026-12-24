@@ -97,8 +97,8 @@ export function OcTab() {
             }}
           />
         </div>
-        <div class="row" style={{ marginBottom: "6px" }}>
-          <label for="gv">Voltage Raw</label>
+        <div class="row">
+          <label for="gv">Voltage raw</label>
           <input
             type="number"
             id="gv"

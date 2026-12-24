@@ -1,5 +1,5 @@
-import { GPU_MAX_KHZ, PRESETS } from "../config/constants";
-import type { ConfigMap, PickerKind } from "../types";
+import { GPU_MAX_KHZ, OC_CLOCK_TABLE, PRESETS } from "../config/constants";
+import type { ConfigMap, OcClockDomain, OcClockStatus, PickerKind } from "../types";
 
 export function getParam(name: string, text: string): string | null {
   const match = (text || "").match(new RegExp("^" + name + "=(\\S+)", "m"));
@@ -93,4 +93,44 @@ export function pillFor(result: string | undefined): { text: string; className: 
     text: ok ? "applied" : "failed",
     className: "pill" + (ok ? " on" : " fail"),
   };
+}
+
+function ocClockEntry(domain: OcClockDomain) {
+  return domain === "gpu" ? OC_CLOCK_TABLE.gpu : OC_CLOCK_TABLE[domain];
+}
+
+function hasOcFailure(result: string | undefined): boolean {
+  const text = String(result || "").trim();
+  return Boolean(text) && !text.startsWith("OK") && !/^not applied\b/i.test(text);
+}
+
+export function getOcClockStatus(
+  domain: OcClockDomain,
+  actualKhz: number,
+  result: string | undefined
+): OcClockStatus {
+  const entry = ocClockEntry(domain);
+  const actual = Number(actualKhz) || 0;
+  const ok = String(result || "").trim().startsWith("OK");
+  const failed = hasOcFailure(result);
+
+  if (!actual) return "stock";
+  if (failed) return "failed";
+  if (actual === entry.stock) return ok ? "stockPreset" : "stock";
+  if (actual > entry.stock) return "success";
+  return ok ? "failed" : "stock";
+}
+
+export function getOcCpuStatus(
+  littleKhz: number,
+  bigKhz: number,
+  result: string | undefined
+): OcClockStatus {
+  const little = getOcClockStatus("little", littleKhz, result);
+  const big = getOcClockStatus("big", bigKhz, result);
+
+  if (little === "failed" || big === "failed") return "failed";
+  if (little === "success" || big === "success") return "success";
+  if (little === "stockPreset" || big === "stockPreset") return "stockPreset";
+  return "stock";
 }

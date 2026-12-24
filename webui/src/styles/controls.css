@@ -111,25 +111,22 @@
   width: calc((100% - 26px) / 3);
   border-radius: var(--radius-pill); background: var(--surf);
   box-shadow: var(--shadow); pointer-events: none;
-  transform: translateX(0);
-  transition: transform .32s cubic-bezier(.2,.8,.2,1);
+  transform: translate3d(0, 0, 0);
+  transition: transform .36s var(--ease-spring), background .2s var(--ease-smooth);
   will-change: transform;
 }
-.seg-group.theme-pos-1 .seg-indicator { transform: translateX(calc(100% + 8px)); }
-.seg-group.theme-pos-2 .seg-indicator { transform: translateX(calc(200% + 16px)); }
+.seg-group.theme-pos-1 .seg-indicator { transform: translate3d(calc(100% + 8px), 0, 0); }
+.seg-group.theme-pos-2 .seg-indicator { transform: translate3d(calc(200% + 16px), 0, 0); }
 .seg-btn {
   position: relative; z-index: 1;
-  border: 0; background: transparent; color: var(--tx);
+  border: 0; background: transparent; color: var(--tx-sub);
   border-radius: var(--radius-pill); padding: 10px 6px;
   font: 600 13px/1 inherit; cursor: pointer;
-  transition: color .2s ease, transform .09s;
+  transition: color .24s var(--ease-smooth), transform .1s var(--ease-standard);
   -webkit-tap-highlight-color: transparent;
 }
 .seg-btn:active { transform: scale(.985); filter: none; transition: transform .16s cubic-bezier(.2,.7,.25,1); }
 .seg-btn.active { background: transparent; color: var(--tx); box-shadow: none; }
-@media (prefers-reduced-motion: reduce) {
-  .seg-indicator { transition: none; }
-}
 
 .swatches { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .swatch {
