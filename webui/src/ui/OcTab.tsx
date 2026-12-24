@@ -1,3 +1,4 @@
+import { OC_STATUS } from "../config/constants";
 import { useStore } from "../hooks/useStore";
 import {
   applyCpu,
@@ -15,9 +16,10 @@ import {
   cpuPresetLabel,
   fmtCpu,
   fmtGpu,
+  getOcClockStatus,
+  getOcCpuStatus,
   gkKhzFromInput,
   gpuPresetLabel,
-  pillFor,
 } from "../utils/format";
 
 function BusyContent() {
@@ -37,8 +39,15 @@ export function OcTab() {
   const gpuLabel = gpuPresetLabel(gpuKhz);
   const littleLabel = cpuPresetLabel("little", state.littleKhz);
   const bigLabel = cpuPresetLabel("big", state.bigKhz);
-  const gpuPill = ready ? pillFor(state.params.gpu_oc_result) : { text: "-", className: "pill" };
-  const cpuPill = ready ? pillFor(state.params.cpu_oc_result) : { text: "-", className: "pill" };
+  const gpuLiveKhz = Number(state.params.live_gpu_max_khz) || 0;
+  const littleLiveKhz = Number(state.params.live_cpu_little_max_khz) || 0;
+  const bigLiveKhz = Number(state.params.live_cpu_big_max_khz) || 0;
+  const gpuPill = ready
+    ? OC_STATUS[getOcClockStatus("gpu", gpuLiveKhz, state.params.gpu_oc_result)]
+    : { text: "-", className: "pill" };
+  const cpuPill = ready
+    ? OC_STATUS[getOcCpuStatus(littleLiveKhz, bigLiveKhz, state.params.cpu_oc_result)]
+    : { text: "-", className: "pill" };
   const gpuReadout = ready ? fmtGpu(state.params.gpu_oc_result) : "reading.";
   const cpuReadout = ready ? fmtCpu(state.params.cpu_oc_result) : "reading.";
 

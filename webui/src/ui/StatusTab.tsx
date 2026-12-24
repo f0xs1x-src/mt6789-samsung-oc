@@ -1,7 +1,6 @@
-import { OC_STATUS } from "../config/constants";
 import { useStore } from "../hooks/useStore";
 import { deviceStore, refreshStatus } from "../store/device";
-import { formatShortGHz, getOcClockStatus, getOcCpuStatus } from "../utils/format";
+import { formatShortGHz, pillFor } from "../utils/format";
 
 export function StatusTab() {
   const state = useStore(deviceStore);
@@ -10,12 +9,6 @@ export function StatusTab() {
   const gpuKhz = Number(params.live_gpu_max_khz) || 0;
   const littleKhz = Number(params.live_cpu_little_max_khz) || 0;
   const bigKhz = Number(params.live_cpu_big_max_khz) || 0;
-  const gpuStatus = ready && gpuKhz > 0
-    ? OC_STATUS[getOcClockStatus("gpu", gpuKhz, params.gpu_oc_result)]
-    : { text: "-", className: "pill" };
-  const cpuStatus = ready && littleKhz > 0 && bigKhz > 0
-    ? OC_STATUS[getOcCpuStatus(littleKhz, bigKhz, params.cpu_oc_result)]
-    : { text: "-", className: "pill" };
 
   const heroEnv = ready ? (state.live ? "ROOT OK" : "NO ROOT") : "CHECKING";
   const heroVer = ready ? "v" + state.version : "v-";
@@ -37,6 +30,8 @@ export function StatusTab() {
   const cpuStatVal = ready && littleKhz > 0 && bigKhz > 0
     ? `${formatShortGHz(littleKhz)} / ${formatShortGHz(bigKhz)} GHz`
     : "-";
+  const gpuStatSub = ready ? pillFor(params.gpu_oc_result).text : "inactive";
+  const cpuStatSub = ready ? pillFor(params.cpu_oc_result).text : "inactive";
 
   return (
     <>
@@ -56,12 +51,12 @@ export function StatusTab() {
         <div class="stat-tile">
           <div class="stat-label"><span class="dot"></span> GPU Clock</div>
           <div class="stat-val" id="stGpuVal">{gpuStatVal}</div>
-          <div class="stat-sub" id="stGpuSub"><span class={gpuStatus.className}>{gpuStatus.text}</span></div>
+          <div class="stat-sub" id="stGpuSub">{gpuStatSub}</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label"><span class="dot" style={{ background: "var(--cpu)" }}></span> CPU Cluster</div>
           <div class="stat-val" id="stCpuVal">{cpuStatVal}</div>
-          <div class="stat-sub" id="stCpuSub"><span class={cpuStatus.className}>{cpuStatus.text}</span></div>
+          <div class="stat-sub" id="stCpuSub">{cpuStatSub}</div>
         </div>
       </div>
 
