@@ -23,10 +23,8 @@ export interface DeviceState {
   cfg: ConfigMap;
   gpuInput: string;
   gpuRaw: number;
-  gpuExtra: string;
   gpuBusy: BusyKind;
   cpuBusy: BusyKind;
-  refreshBusy: boolean;
   autoGpu: boolean;
   autoCpu: boolean;
   littleKhz: number;
@@ -57,10 +55,8 @@ export const deviceStore = createStore<DeviceState>({
   cfg: {},
   gpuInput: "",
   gpuRaw: 0,
-  gpuExtra: "",
   gpuBusy: null,
   cpuBusy: null,
-  refreshBusy: false,
   autoGpu: false,
   autoCpu: false,
   littleKhz: 2100000,
@@ -93,7 +89,7 @@ export async function refreshGpuVolt(): Promise<void> {
   }
 
   if (volt) {
-    deviceStore.set({ gpuRaw: volt, gpuExtra: lastGpuInfo });
+    deviceStore.set({ gpuRaw: volt });
     return;
   }
 
@@ -101,7 +97,6 @@ export async function refreshGpuVolt(): Promise<void> {
   const cfg = deviceStore.get().cfg;
   deviceStore.set({
     gpuRaw: Math.max(+cfg.GPU_TARGET_VOLT || 0, wc),
-    gpuExtra: "worst-case fallback",
   });
   showToast(
     "Auto voltage failed" + (lastGpuInfo ? ": " + lastGpuInfo : "") + " - showing worst-case value",
@@ -133,26 +128,12 @@ export async function loadDevice(): Promise<void> {
     cfg,
     gpuInput,
     gpuRaw,
-    gpuExtra: "",
     autoGpu,
     autoCpu,
     littleKhz,
     bigKhz,
   });
   await refreshGpuVolt();
-}
-
-export async function refreshStatus(): Promise<void> {
-  if (deviceStore.get().refreshBusy) return;
-  deviceStore.set({ refreshBusy: true });
-  try {
-    await loadDevice();
-    showToast("Status refreshed", "ok");
-  } catch (err) {
-    showToast("Refresh failed: " + errorText(err), "warn");
-  } finally {
-    deviceStore.set({ refreshBusy: false });
-  }
 }
 
 export function setGpuInput(raw: string): string {
@@ -244,7 +225,7 @@ export async function applyGpu(): Promise<void> {
       showToast("Auto voltage unavailable", "warn");
       return;
     }
-    deviceStore.set({ gpuRaw: result.volt, gpuExtra: result.info });
+    deviceStore.set({ gpuRaw: result.volt });
     const prev = {
       GPU_TARGET_KHZ: state.cfg.GPU_TARGET_KHZ,
       GPU_VOLT_AUTO: state.cfg.GPU_VOLT_AUTO,

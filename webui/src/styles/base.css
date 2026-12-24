@@ -25,9 +25,4 @@ button.tap-release {
   animation-duration: .46s;
   animation-timing-function: ease-in-out;
 }
-.theme-anim, .theme-anim *, .theme-anim *::before, .theme-anim *::after {
-  transition-property: background-color, color, border-color, fill, stroke, box-shadow, opacity !important;
-  transition-duration: .42s !important;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
-  transition-delay: 0s !important;
-}
+

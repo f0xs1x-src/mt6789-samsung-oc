@@ -75,24 +75,8 @@ export function cpuPresetLabel(kind: Exclude<PickerKind, "gpu">, khz: number): s
   return (match || list[0]).label;
 }
 
-export function gpuHint(raw: number, extra: string): string {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0
-    ? `${fmtMv(n)} mV (${(n / 100000).toFixed(5)} V)` + (extra ? ` · ${extra}` : "")
-    : "No auto voltage calculated yet.";
-}
-
 export function worstCaseGpuVolt(khz: number): number {
   return Math.min(100000, Math.ceil((90000 + (khz - 1100000) * 5000 / 100000) / 625) * 625);
-}
-
-export function pillFor(result: string | undefined): { text: string; className: string } {
-  if (!result) return { text: "Not overclocked", className: "pill" };
-  const ok = result.startsWith("OK");
-  return {
-    text: ok ? "applied" : "failed",
-    className: "pill" + (ok ? " on" : " fail"),
-  };
 }
 
 function ocClockEntry(domain: OcClockDomain) {

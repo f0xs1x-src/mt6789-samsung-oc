@@ -7,7 +7,6 @@ export const TAB_ORDER = ["tab-status", "tab-oc", "tab-settings"] as const;
 
 export const GPU_MIN_KHZ = 1000000;
 export const GPU_MAX_KHZ = 1650000;
-export const TOAST_MS = 2100;
 export const THEME_KEY = "oc_theme";
 export const ACCENT_KEY = "oc_accent";
 
@@ -51,7 +50,7 @@ export const PRESETS: Record<PickerKind, PresetOption[]> = {
     { val: 1400000, label: "1.4 GHz" },
     { val: 1500000, label: "1.5 GHz" },
     { val: 1600000, label: "1.6 GHz" },
-    { val: 1650000, label: "1.65 GHz", tag: "max" },
+    { val: 1650000, label: "1.65 GHz", tag: "unstable" },
   ],
   little: [
     { val: 2000000, label: "2.0 GHz", tag: "stock" },

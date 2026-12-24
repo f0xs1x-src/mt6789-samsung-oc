@@ -43,7 +43,6 @@
 }
 .stat-label { font-size: 12px; font-weight: 600; color: var(--tx-sub); display: flex; align-items: center; gap: 6px; }
 .stat-val { margin-top: 8px; font: 700 17px/1.25 "Roboto Mono", monospace; color: var(--tx); }
-.stat-sub { margin-top: 4px; font-size: 12px; color: var(--tx-sub); }
 
 .info-row {
   display: flex; align-items: center; justify-content: space-between;
@@ -71,4 +70,12 @@
   margin: 0 0 14px; padding: 12px 14px; border-radius: var(--radius-md);
   background: var(--surf-var); font: 600 13px/1.45 "Roboto Mono", monospace;
   color: var(--tx); word-break: break-word;
+}
+
+/* M3 Expressive: decorative circle in the hero banner */
+.card.hero::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  width: 190px; height: 190px; border-radius: 50%;
+  top: -80px; right: -55px;
+  background: color-mix(in srgb, var(--on-pri-cnt) 10%, transparent);
 }

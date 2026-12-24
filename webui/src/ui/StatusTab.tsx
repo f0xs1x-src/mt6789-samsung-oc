@@ -1,6 +1,6 @@
 import { useStore } from "../hooks/useStore";
-import { deviceStore, refreshStatus } from "../store/device";
-import { formatShortGHz, pillFor } from "../utils/format";
+import { deviceStore } from "../store/device";
+import { formatShortGHz } from "../utils/format";
 
 export function StatusTab() {
   const state = useStore(deviceStore);
@@ -11,7 +11,6 @@ export function StatusTab() {
   const bigKhz = Number(params.live_cpu_big_max_khz) || 0;
 
   const heroEnv = ready ? (state.live ? "ROOT OK" : "NO ROOT") : "CHECKING";
-  const heroVer = ready ? "v" + state.version : "v-";
   const heroState = ready ? (state.loaded ? "Module Active" : "Module Inactive") : "Loading module status.";
   const heroSub = ready
     ? state.loaded
@@ -30,15 +29,12 @@ export function StatusTab() {
   const cpuStatVal = ready && littleKhz > 0 && bigKhz > 0
     ? `${formatShortGHz(littleKhz)} / ${formatShortGHz(bigKhz)} GHz`
     : "-";
-  const gpuStatSub = ready ? pillFor(params.gpu_oc_result).text : "inactive";
-  const cpuStatSub = ready ? pillFor(params.cpu_oc_result).text : "inactive";
 
   return (
     <>
       <div class="card hero">
         <div class="hero-top">
           <span class="hero-badge" id="heroEnv">{heroEnv}</span>
-          <span class="hero-badge" id="heroVer">{heroVer}</span>
         </div>
         <h2 id="heroState">{heroState}</h2>
         <p id="heroSub">{heroSub}</p>
@@ -51,12 +47,10 @@ export function StatusTab() {
         <div class="stat-tile">
           <div class="stat-label"><span class="dot"></span> GPU Clock</div>
           <div class="stat-val" id="stGpuVal">{gpuStatVal}</div>
-          <div class="stat-sub" id="stGpuSub">{gpuStatSub}</div>
         </div>
         <div class="stat-tile">
           <div class="stat-label"><span class="dot" style={{ background: "var(--cpu)" }}></span> CPU Cluster</div>
           <div class="stat-val" id="stCpuVal">{cpuStatVal}</div>
-          <div class="stat-sub" id="stCpuSub">{cpuStatSub}</div>
         </div>
       </div>
 
@@ -69,15 +63,6 @@ export function StatusTab() {
         <div class="info-row"><span class="k">Boot Auto GPU / CPU</span><span class="v" id="infoBoot">{infoBoot}</span></div>
       </div>
 
-      <button
-        class="btn ghost"
-        id="refreshBtn"
-        style={{ width: "100%" }}
-        disabled={state.refreshBusy}
-        onClick={() => { void refreshStatus(); }}
-      >
-        Refresh Status
-      </button>
     </>
   );
 }

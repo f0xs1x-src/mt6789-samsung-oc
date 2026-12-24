@@ -1,4 +1,4 @@
-import { ACCENTS, THEMES } from "../config/constants";
+import { ACCENTS } from "../config/constants";
 import { useStore } from "../hooks/useStore";
 import { deviceStore } from "../store/device";
 import { openModal } from "../store/modal";
@@ -34,23 +34,24 @@ export function SettingsTab() {
     <>
       <div class="card">
         <div class="chead"><h2>Theme</h2></div>
-        <div class={"seg-group theme-pos-" + THEMES.indexOf(theme)} id="themeGroup">
-          <span class="seg-indicator" aria-hidden="true"></span>
-          {THEMES.map((item) => {
-            const label = item.charAt(0).toUpperCase() + item.slice(1);
+        <div class="theme-cards" id="themeGroup" role="radiogroup" aria-label="Theme">
+          {(["light", "system", "dark"] as const).map((item) => {
             const active = theme === item;
             return (
               <button
                 type="button"
-                class={"seg-btn" + (active ? " active" : "")}
-                data-theme={item}
-                aria-pressed={active ? "true" : "false"}
+                role="radio"
+                class={"theme-card" + (active ? " active" : "")}
+                data-mode={item}
+                aria-checked={active ? "true" : "false"}
                 onClick={() => {
                   if (theme === item) return;
                   applyTheme(item);
                 }}
               >
-                {label}
+                <span class="theme-thumb" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>{item === "system" ? "Auto" : item === "light" ? "Light" : "Dark"}</span>
+                <span class="theme-radio" aria-hidden="true"></span>
               </button>
             );
           })}
