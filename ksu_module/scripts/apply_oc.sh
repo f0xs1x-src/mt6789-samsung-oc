@@ -299,6 +299,7 @@ if [ "$apply_cpu" = "1" ]; then
             echo 1 > "$M/cpu_volt_pin_nonlittle" 2>/dev/null
             echo "${CPU_GUARD_FORCE_MAX:-0}" > "$M/cpu_guard_force_max" 2>/dev/null
             echo "${CPU_GUARD_STALE_TOP:-1}" > "$M/cpu_guard_stale_top" 2>/dev/null
+            echo "${CPU_OPP_INSERT:-0}" > "$M/cpu_opp_insert" 2>/dev/null
 
             guard=0
             while { [ "$l" -ne "$ll_target" ] || [ "$b" -ne "$bb_target" ]; } && [ "$guard" -lt 30 ]; do
@@ -342,7 +343,7 @@ if [ "$apply_cpu" = "1" ]; then
                 OK:*) cpu_state="$desired" ;;
                 *)    cpu_state="none"; fail "CPU apply failed: $res" ;;
             esac
-            if [ "${CPU_STATS_REFRESH:-0}" = "1" ]; then
+            if [ "${CPU_STATS_REFRESH:-1}" = "1" ]; then
                 echo 1 > "$M/cpu_stats_refresh"
                 echo 2 > "$M/cpu_stats_refresh"
                 log "CPU stats: $(cat "$M/cpu_stats_refresh" 2>/dev/null)"

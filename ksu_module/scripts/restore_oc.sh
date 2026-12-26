@@ -86,7 +86,8 @@ if [ "$do_cpu" = "1" ]; then
     log "CPU: $cres"
     prev_cpu=none
 
-    if [ "$(cfgval CPU_STATS_REFRESH)" = "1" ] && [ -d "$M" ]; then
+    sr="$(cfgval CPU_STATS_REFRESH)"
+    if [ "${sr:-1}" = "1" ] && [ -d "$M" ]; then
         echo 1 > "$M/cpu_stats_refresh" 2>/dev/null
         echo 2 > "$M/cpu_stats_refresh" 2>/dev/null
     fi

@@ -35,7 +35,7 @@ if [ ! -x "$OC_KOPATCH" ]; then
 fi
 
 for _f in service.sh uninstall.sh scripts/oc_lib.sh scripts/apply_oc.sh scripts/restore_oc.sh \
-          scripts/gpu_auto_volt.sh scripts/verify.sh scripts/selftest.sh; do
+          scripts/gpu_auto_volt.sh scripts/verify.sh scripts/selftest.sh scripts/cpu_diag.sh; do
     [ -f "$MODPATH/$_f" ] && chmod 0755 "$MODPATH/$_f"
 done
 

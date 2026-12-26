@@ -130,6 +130,12 @@ CPU_GUARD_FORCE_MAX=0
 # 0 = off.
 CPU_GUARD_STALE_TOP=1
 
+# 0 = (default) the OC clock REPLACES the top row: table reads ... 1.9 -> OC.
+# 1 = experimental: INSERT the OC clock as an extra row above the stock rows
+#     (... 1.9 -> 2.0 -> OC). The hardware LUT, the cpufreq table and the EM table
+#     are shifted by one. Applies when a cluster goes from stock to overclocked.
+CPU_OPP_INSERT=0
+
 # Manual per-chip trim added on top of the LUT-derived little-cluster voltage
 # (raw units, clamped to +-5000, never below the stock row voltage). 0 = off.
 CPU_VOLT_OFFSET_RAW=0
@@ -139,8 +145,10 @@ CPU_VOLT_MAX_DELTA_RAW=20000
 CPU_VOLT_ABS_MAX_RAW=112000
 # Persistent reassert is retired (it corrupted the LUT); keep at 0.
 CPU_VOLT_REASSERT=0
-# Rebuilding the cpufreq stats table can race with the scheduler. Off.
-CPU_STATS_REFRESH=0
+# Rebuild the cpufreq stats table after an apply/restore. Kernel managers that read
+# time_in_state (and the stats table in general) only see the new top clock after
+# this. 1 = on (default).
+CPU_STATS_REFRESH=1
 # Restore: 0 = put the clock back and leave the LUT voltage as last written
 # until the next reboot (no extra write to that field); 1 = also write the
 # captured stock voltage back, once.
