@@ -54,13 +54,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+      - name: Free Disk Space
+        uses: endersonmenezes/free-disk-space@v4
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          remove_tool_cache: true
+          remove_swap: false
+          rm_cmd: "rmz"
+          rmz_version: "3.2.0"
+
       - name: Checkout overclock_mt6789
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: overclock_mt6789
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -77,10 +88,6 @@ jobs:
           fi
           find dist -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
-          df -h /
 
       - name: Install build dependencies
         run: |
@@ -209,7 +216,7 @@ jobs:
           modinfo overclock_mt6789.ko 2>/dev/null | head -20 || true
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: overclock_mt6789-ko
           path: |
@@ -253,7 +260,7 @@ jobs:
           python3 -c "import zipfile,sys; z=zipfile.ZipFile('oc_mt6789_g99_ksu.zip'); m=(z.getinfo('system/bin/kopatch').external_attr>>16)&0o777; print('system/bin/kopatch mode in zip:', oct(m)); sys.exit(0 if m&0o111 else 1)"
 
       - name: Upload KernelSU module artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: oc_mt6789_g99-ksu-module
           path: overclock_mt6789/oc_mt6789_g99_ksu.zip
