@@ -298,6 +298,7 @@ if [ "$apply_cpu" = "1" ]; then
             echo "${CPU_BIG_STOCK_VOLT_RAW:-0}" > "$M/cpu_big_volt_raw"
             echo 1 > "$M/cpu_volt_pin_nonlittle" 2>/dev/null
             echo "${CPU_GUARD_FORCE_MAX:-0}" > "$M/cpu_guard_force_max" 2>/dev/null
+            echo "${CPU_GUARD_STALE_TOP:-1}" > "$M/cpu_guard_stale_top" 2>/dev/null
 
             guard=0
             while { [ "$l" -ne "$ll_target" ] || [ "$b" -ne "$bb_target" ]; } && [ "$guard" -lt 30 ]; do

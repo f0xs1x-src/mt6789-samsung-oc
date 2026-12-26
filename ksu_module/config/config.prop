@@ -121,6 +121,15 @@ CPU_BIG_STOCK_VOLT_RAW=0
 #     (overrides every limit, including your own lock).
 CPU_GUARD_FORCE_MAX=0
 
+# 1 = (default) lift a policy->max cap that is not a real table row but lies
+#     between the row under the top and the OC clock. After the top row is
+#     raised, a request still sitting on the old stock top (thermal cooling at
+#     state 0, a kernel-manager write of the stock max) can only resolve to the
+#     row below, so the cluster tops out at 1.9 / 2.1 GHz at any load.
+#     Caps on real rows (thermal throttling, your own lock) are never touched.
+# 0 = off.
+CPU_GUARD_STALE_TOP=1
+
 # Manual per-chip trim added on top of the LUT-derived little-cluster voltage
 # (raw units, clamped to +-5000, never below the stock row voltage). 0 = off.
 CPU_VOLT_OFFSET_RAW=0
